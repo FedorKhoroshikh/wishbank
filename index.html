@@ -155,6 +155,9 @@ function wishCard(w) {
 
   if (w.mine) {
     body.appendChild(el('span', 'tag me', 'моё'));
+    var ed = el('button', 'b', 'Изменить');
+    ed.onclick = function () { card.replaceWith(editCard(w)); };
+    btns.appendChild(ed);
     var del = el('button', 'b', 'Удалить');
     del.onclick = function () { if (confirm('Удалить желание?')) call('deleteWish', [uid, w.id], del).then(setState); };
     btns.appendChild(del);
@@ -180,6 +183,29 @@ function wishCard(w) {
   card.appendChild(body);
   card.appendChild(btns);
   return card;
+}
+
+function editCard(w) {
+  var box = el('div', 'card');
+  var body = el('div', 'body');
+  function field(lbl, tag, val, max) {
+    body.appendChild(el('label', null, lbl));
+    var i = el(tag); i.value = val; i.maxLength = max; body.appendChild(i); return i;
+  }
+  var t = field('Желание *', 'input', w.text, 300);
+  var l = field('Ссылка', 'input', w.link, 500);
+  var n = field('Комментарий', 'textarea', w.note, 500);
+  var save = el('button', 'b pri', 'Сохранить');
+  var cancel = el('button', 'b', 'Отмена');
+  save.style.marginRight = '6px';
+  save.onclick = function () {
+    if (!t.value.trim()) return toast('Опишите желание');
+    call('editWish', [uid, w.id, t.value, l.value, n.value], save).then(function (s) { setState(s); toast('Сохранено'); });
+  };
+  cancel.onclick = function () { render(); };
+  body.appendChild(save); body.appendChild(cancel);
+  box.appendChild(body);
+  return box;
 }
 
 function render() {
