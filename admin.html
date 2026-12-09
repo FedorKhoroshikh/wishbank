@@ -1,0 +1,150 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Банк желаний — участники</title>
+<style>
+  :root { --bg:#faf7f2; --card:#fff; --ink:#2a2622; --mute:#8a8178; --line:#ebe4da; --acc:#c2413b; --ok:#3d8b5a; }
+  * { box-sizing:border-box; }
+  body { margin:0; font:16px/1.45 -apple-system, "Segoe UI", Roboto, sans-serif; background:var(--bg); color:var(--ink); }
+  .wrap { max-width:720px; margin:0 auto; padding:16px 14px 60px; }
+  h1 { font-size:22px; margin:6px 0 2px; }
+  .sub { color:var(--mute); font-size:14px; }
+  .box { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:16px; margin-top:16px; }
+  input, textarea { width:100%; padding:11px 12px; border:1px solid var(--line); border-radius:10px; font:inherit; background:#fff; margin:6px 0 10px; }
+  textarea { min-height:90px; resize:vertical; }
+  button.b { padding:8px 12px; border-radius:9px; border:1px solid var(--line); background:#fff; font-size:14px; cursor:pointer; white-space:nowrap; color:var(--ink); }
+  button.b.pri { background:var(--acc); border-color:var(--acc); color:#fff; }
+  button.b:disabled { opacity:.5; cursor:default; }
+  .person { border-top:1px solid var(--line); padding:12px 0; }
+  .person:first-child { border-top:0; }
+  .row { display:flex; gap:8px; align-items:center; flex-wrap:wrap; }
+  .name { font-weight:600; flex:1; min-width:120px; }
+  .link { font-size:13px; background:#f5f1ea; padding:6px 9px; border-radius:8px; word-break:break-all; margin:6px 0; user-select:all; }
+  .row input { margin:0; flex:1; min-width:140px; }
+  .hidden { display:none; }
+  #toast { position:fixed; left:50%; bottom:20px; transform:translateX(-50%); background:var(--ink); color:#fff; padding:10px 16px; border-radius:10px; font-size:14px; display:none; max-width:90%; z-index:9; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>🎁 Участники</h1>
+  <div class="sub">Страница организатора. Брони здесь не видны — можно смотреть спокойно.</div>
+
+  <div id="login" class="box hidden">
+    <b>Пароль организатора</b>
+    <div class="sub">Это ADMIN_KEY из Code.gs.</div>
+    <input id="keyIn" type="password">
+    <button class="b pri" id="keyBtn">Войти</button>
+  </div>
+
+  <div id="app" class="hidden">
+    <div class="box">
+      <b>Добавить участников</b>
+      <div class="sub">Имена через запятую или каждое с новой строки.</div>
+      <textarea id="names" placeholder="Бабушка&#10;Дедушка&#10;Маша"></textarea>
+      <button class="b pri" id="addBtn">Добавить</button>
+    </div>
+
+    <div class="box">
+      <div class="row">
+        <b style="flex:1">Список</b>
+        <button class="b" id="copyAll">Скопировать все ссылки</button>
+        <button class="b" id="reload">Обновить</button>
+      </div>
+      <div class="sub">Каждому отправляйте только его ссылку — по ней входят как этот человек.</div>
+      <div id="list" style="margin-top:8px"></div>
+    </div>
+
+    <div style="margin-top:14px"><button class="b" id="logout">Выйти</button></div>
+  </div>
+</div>
+<div id="toast"></div>
+
+<script>
+// Адрес веб-приложения Apps Script (…/exec) — тот же, что в index.html
+var API = 'https://script.google.com/macros/s/AKfycbww7olMBe9fXEpvhP5MO5_j8ZK6N7hnkpzR2DQskyzyLP7K_STOG9yAVW6EUtrw61fz/exec';
+var KEY = 'wishbank_admin';
+var SITE = new URL('./', location.href).href;
+var key = '';
+var people = [];
+
+function $(id) { return document.getElementById(id); }
+function el(tag, cls, text) { var e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; }
+function toast(m) { var t = $('toast'); t.textContent = m; t.style.display = 'block'; clearTimeout(toast.t); toast.t = setTimeout(function () { t.style.display = 'none'; }, 3000); }
+function store(v) { try { if (v) localStorage.setItem(KEY, v); else localStorage.removeItem(KEY); } catch (e) {} }
+function linkFor(id) { return SITE + '?u=' + encodeURIComponent(id); }
+function copy(text, msg) {
+  try { navigator.clipboard.writeText(text).then(function () { toast(msg || 'Скопировано'); }, function () { toast('Не получилось — выделите и скопируйте вручную'); }); }
+  catch (e) { toast('Не получилось — выделите и скопируйте вручную'); }
+}
+
+function call(fn, args, btn) {
+  if (btn) btn.disabled = true;
+  return fetch(API, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify({ action: fn, args: [key].concat(args || []) }) })
+    .then(function (r) { return r.json(); })
+    .then(function (r) { if (btn) btn.disabled = false; if (!r.ok) throw new Error(r.error); return r.data; })
+    .catch(function (e) { if (btn) btn.disabled = false; toast(e.message === 'Failed to fetch' ? 'Нет связи, попробуйте ещё раз' : e.message); throw e; });
+}
+
+function show(list) {
+  people = list;
+  $('login').classList.add('hidden');
+  $('app').classList.remove('hidden');
+  var box = $('list'); box.textContent = '';
+  if (!list.length) box.appendChild(el('div', 'sub', 'Пока никого нет.'));
+  list.forEach(function (p) {
+    var d = el('div', 'person');
+    var row = el('div', 'row');
+    row.appendChild(el('span', 'name', p.name));
+    row.appendChild(el('span', 'sub', 'желаний: ' + p.wishes));
+    var cp = el('button', 'b', 'Ссылка'); cp.onclick = function () { copy(linkFor(p.id), 'Ссылка для «' + p.name + '» скопирована'); };
+    var rn = el('button', 'b', 'Переименовать');
+    var del = el('button', 'b', 'Удалить');
+    row.appendChild(cp); row.appendChild(rn); row.appendChild(del);
+    d.appendChild(row);
+    d.appendChild(el('div', 'link', linkFor(p.id)));
+
+    rn.onclick = function () {
+      row.textContent = '';
+      var i = el('input'); i.value = p.name; i.maxLength = 40;
+      var ok = el('button', 'b pri', 'Сохранить');
+      var no = el('button', 'b', 'Отмена');
+      ok.onclick = function () { call('adminRename', [p.id, i.value], ok).then(show); };
+      no.onclick = function () { show(people); };
+      i.onkeydown = function (e) { if (e.key === 'Enter') ok.click(); };
+      row.appendChild(i); row.appendChild(ok); row.appendChild(no); i.focus();
+    };
+    del.onclick = function () {
+      if (!confirm('Удалить «' + p.name + '»? Удалятся его желания, а то, что он взял у других, снова станет свободным.')) return;
+      call('adminDelete', [p.id], del).then(function (l) { show(l); toast('Удалено'); });
+    };
+    box.appendChild(d);
+  });
+}
+
+function login(k, btn) {
+  key = k;
+  return call('adminList', [], btn).then(function (l) { store(key); show(l); })
+    .catch(function () { store(''); $('app').classList.add('hidden'); $('login').classList.remove('hidden'); });
+}
+
+$('keyBtn').onclick = function () { var k = $('keyIn').value; if (k) login(k, $('keyBtn')); };
+$('keyIn').onkeydown = function (e) { if (e.key === 'Enter') $('keyBtn').click(); };
+$('addBtn').onclick = function () {
+  var n = $('names').value.trim(); if (!n) return toast('Впишите имена');
+  call('adminAdd', [n], $('addBtn')).then(function (l) { $('names').value = ''; show(l); toast('Добавлено'); });
+};
+$('reload').onclick = function () { call('adminList', [], $('reload')).then(show); };
+$('copyAll').onclick = function () {
+  copy(people.map(function (p) { return p.name + ': ' + linkFor(p.id); }).join('\n'), 'Все ссылки скопированы');
+};
+$('logout').onclick = function () { store(''); key = ''; location.reload(); };
+
+var saved = ''; try { saved = localStorage.getItem(KEY) || ''; } catch (e) {}
+if (saved) login(saved); else $('login').classList.remove('hidden');
+</script>
+</body>
+</html>
