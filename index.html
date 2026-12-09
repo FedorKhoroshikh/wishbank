@@ -1,0 +1,244 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Банк желаний</title>
+<meta charset="utf-8">
+<style>
+  :root { --bg:#faf7f2; --card:#fff; --ink:#2a2622; --mute:#8a8178; --line:#ebe4da; --acc:#c2413b; --ok:#3d8b5a; }
+  * { box-sizing:border-box; }
+  body { margin:0; font:16px/1.45 -apple-system, "Segoe UI", Roboto, sans-serif; background:var(--bg); color:var(--ink); }
+  .wrap { max-width:680px; margin:0 auto; padding:16px 14px 60px; }
+  h1 { font-size:22px; margin:6px 0 2px; }
+  .sub { color:var(--mute); font-size:14px; }
+  .tabs { display:flex; gap:6px; margin:16px 0; position:sticky; top:0; background:var(--bg); padding:6px 0; z-index:2; }
+  .tabs button { flex:1; padding:10px 6px; border:1px solid var(--line); background:var(--card); border-radius:10px; font-size:15px; cursor:pointer; color:var(--ink); }
+  .tabs button.on { background:var(--ink); color:#fff; border-color:var(--ink); }
+  .group { margin:18px 0 6px; font-weight:600; font-size:15px; color:var(--mute); text-transform:uppercase; letter-spacing:.03em; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:12px 14px; margin:8px 0; display:flex; gap:12px; align-items:flex-start; }
+  .card .body { flex:1; min-width:0; }
+  .card .text { font-size:16px; word-wrap:break-word; }
+  .card .note { color:var(--mute); font-size:14px; margin-top:2px; white-space:pre-wrap; word-wrap:break-word; }
+  .card a { color:var(--acc); font-size:14px; word-break:break-all; }
+  .card.taken { opacity:.55; }
+  .card.done .text { text-decoration:line-through; }
+  .tag { display:inline-block; font-size:12px; padding:2px 8px; border-radius:20px; background:#f1ece4; color:var(--mute); margin-top:6px; }
+  .tag.me { background:#fbe6e4; color:var(--acc); }
+  .tag.ok { background:#e3f1e8; color:var(--ok); }
+  .btns { display:flex; flex-direction:column; gap:6px; flex-shrink:0; }
+  button.b { padding:8px 12px; border-radius:9px; border:1px solid var(--line); background:#fff; font-size:14px; cursor:pointer; white-space:nowrap; color:var(--ink); }
+  button.b.pri { background:var(--acc); border-color:var(--acc); color:#fff; }
+  button.b.okb { background:var(--ok); border-color:var(--ok); color:#fff; }
+  button.b:disabled { opacity:.5; cursor:default; }
+  input, textarea { width:100%; padding:11px 12px; border:1px solid var(--line); border-radius:10px; font:inherit; background:#fff; margin:6px 0 10px; }
+  textarea { min-height:70px; resize:vertical; }
+  label { font-size:14px; color:var(--mute); }
+  .empty { color:var(--mute); text-align:center; padding:30px 10px; }
+  .box { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:16px; margin-top:16px; }
+  .link { font-size:13px; background:#f5f1ea; padding:8px 10px; border-radius:8px; word-break:break-all; margin:6px 0; user-select:all; }
+  #toast { position:fixed; left:50%; bottom:20px; transform:translateX(-50%); background:var(--ink); color:#fff; padding:10px 16px; border-radius:10px; font-size:14px; display:none; max-width:90%; z-index:9; }
+  .hidden { display:none; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>🎁 Банк желаний</h1>
+  <div class="sub" id="hello">Загрузка…</div>
+
+  <!-- вход -->
+  <div id="login" class="box hidden">
+    <b>Как вас зовут?</b>
+    <div class="sub">Имя увидят остальные участники.</div>
+    <input id="nameIn" maxlength="40" placeholder="Например, Маша">
+    <button class="b pri" id="joinBtn">Войти</button>
+  </div>
+
+  <!-- приложение -->
+  <div id="app" class="hidden">
+    <div class="tabs">
+      <button data-tab="all" class="on">Все желания</button>
+      <button data-tab="add">Добавить</button>
+      <button data-tab="mine">Я взял</button>
+    </div>
+
+    <div id="tab-all"></div>
+
+    <div id="tab-add" class="hidden">
+      <label>Желание *</label>
+      <input id="wText" maxlength="300" placeholder="Что бы вы хотели?">
+      <label>Ссылка (необязательно)</label>
+      <input id="wLink" maxlength="500" placeholder="https://…">
+      <label>Комментарий (необязательно)</label>
+      <textarea id="wNote" maxlength="500" placeholder="Размер, цвет, подробности…"></textarea>
+      <button class="b pri" id="addBtn">Добавить в банк</button>
+      <div class="sub" style="margin-top:10px">Вы увидите своё желание в общем списке, но не узнаете, взял ли его кто-нибудь.</div>
+    </div>
+
+    <div id="tab-mine" class="hidden"></div>
+
+    <div class="box">
+      <b>Ваша личная ссылка</b>
+      <div class="sub">Откройте её на другом устройстве, чтобы войти как вы. Никому не отправляйте.</div>
+      <div class="link" id="myLink"></div>
+      <button class="b" id="copyBtn">Скопировать</button>
+      <button class="b" id="logoutBtn">Выйти</button>
+    </div>
+  </div>
+</div>
+<div id="toast"></div>
+
+<script>
+// Адрес веб-приложения Apps Script (…/exec)
+var API = 'https://script.google.com/macros/s/AKfycbww7olMBe9fXEpvhP5MO5_j8ZK6N7hnkpzR2DQskyzyLP7K_STOG9yAVW6EUtrw61fz/exec';
+var KEY = 'wishbank_uid';
+var appUrl = location.origin + location.pathname;
+var uid = new URLSearchParams(location.search).get('u') || '';
+var state = null;
+var tab = 'all';
+
+function store(k, v) { try { if (v === null) localStorage.removeItem(k); else localStorage.setItem(k, v); } catch (e) {} }
+function load(k) { try { return localStorage.getItem(k) || ''; } catch (e) { return ''; } }
+
+if (uid) { store(KEY, uid); try { history.replaceState(null, '', location.pathname); } catch (e) {} } else uid = load(KEY);
+
+function $(id) { return document.getElementById(id); }
+function el(tag, cls, text) { var e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; }
+function toast(msg) { var t = $('toast'); t.textContent = msg; t.style.display = 'block'; clearTimeout(toast.t); toast.t = setTimeout(function () { t.style.display = 'none'; }, 3000); }
+
+function call(fn, args, btn) {
+  if (btn) btn.disabled = true;
+  return fetch(API, {
+    method: 'POST',
+    headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+    body: JSON.stringify({ action: fn, args: args })
+  }).then(function (r) { return r.json(); }).then(function (r) {
+    if (btn) btn.disabled = false;
+    if (!r.ok) throw new Error(r.error);
+    return r.data;
+  }).catch(function (e) {
+    if (btn) btn.disabled = false;
+    toast(e.message === 'Failed to fetch' ? 'Нет связи, попробуйте ещё раз' : (e.message || String(e)));
+    throw e;
+  });
+}
+
+function showLogin() {
+  $('hello').textContent = 'Общий список желаний нашей компании';
+  $('login').classList.remove('hidden');
+  $('app').classList.add('hidden');
+}
+
+function setState(s) {
+  state = s;
+  $('login').classList.add('hidden');
+  $('app').classList.remove('hidden');
+  $('hello').textContent = 'Привет, ' + s.me.name + '!';
+  $('myLink').textContent = appUrl ? appUrl + '?u=' + s.me.id : '(ссылка появится после развёртывания)';
+  render();
+}
+
+function refresh() {
+  if (!uid) return showLogin();
+  call('getState', [uid]).then(setState).catch(function (e) { if (/не найден|Нужно войти/.test(e.message)) { store(KEY, null); uid = ''; showLogin(); } else { $('hello').textContent = 'Не удалось загрузить. Обновите страницу.'; } });
+}
+
+function wishCard(w) {
+  var card = el('div', 'card');
+  var body = el('div', 'body');
+  body.appendChild(el('div', 'text', w.text));
+  if (w.note) body.appendChild(el('div', 'note', w.note));
+  if (w.link && /^https?:\/\//i.test(w.link)) {
+    var a = el('a', null, w.link); a.href = w.link; a.target = '_blank'; a.rel = 'noopener';
+    body.appendChild(a);
+  }
+  var btns = el('div', 'btns');
+
+  if (w.mine) {
+    body.appendChild(el('span', 'tag me', 'моё'));
+    var del = el('button', 'b', 'Удалить');
+    del.onclick = function () { if (confirm('Удалить желание?')) call('deleteWish', [uid, w.id], del).then(setState); };
+    btns.appendChild(del);
+  } else if (w.byMe) {
+    if (w.done) card.classList.add('done');
+    body.appendChild(el('span', w.done ? 'tag ok' : 'tag me', w.done ? 'выполнено' : 'вы взяли'));
+    var d = el('button', w.done ? 'b' : 'b okb', w.done ? 'Не выполнено' : 'Выполнено');
+    d.onclick = function () { call('setDone', [uid, w.id, !w.done], d).then(setState); };
+    btns.appendChild(d);
+    if (!w.done) {
+      var u = el('button', 'b', 'Отказаться');
+      u.onclick = function () { call('unreserve', [uid, w.id], u).then(setState); };
+      btns.appendChild(u);
+    }
+  } else if (w.taken) {
+    card.classList.add('taken');
+    body.appendChild(el('span', 'tag', 'уже взяли'));
+  } else {
+    var r = el('button', 'b pri', 'Беру!');
+    r.onclick = function () { call('reserve', [uid, w.id], r).then(function (s) { setState(s); toast('Готово! Это теперь ваше задание 🤫'); }); };
+    btns.appendChild(r);
+  }
+  card.appendChild(body);
+  card.appendChild(btns);
+  return card;
+}
+
+function render() {
+  ['all', 'add', 'mine'].forEach(function (t) { $('tab-' + t).classList.toggle('hidden', t !== tab); });
+  document.querySelectorAll('.tabs button').forEach(function (b) { b.classList.toggle('on', b.dataset.tab === tab); });
+
+  var all = $('tab-all'); all.textContent = '';
+  if (!state.wishes.length) all.appendChild(el('div', 'empty', 'Пока пусто. Добавьте первое желание!'));
+  // группируем по авторам: сначала свои, потом остальные по имени
+  var groups = {};
+  state.wishes.forEach(function (w) { (groups[w.owner] = groups[w.owner] || []).push(w); });
+  Object.keys(groups).sort(function (a, b) {
+    if (a === state.me.id) return -1; if (b === state.me.id) return 1;
+    return groups[a][0].ownerName.localeCompare(groups[b][0].ownerName, 'ru');
+  }).forEach(function (k) {
+    all.appendChild(el('div', 'group', k === state.me.id ? 'Мои желания' : groups[k][0].ownerName));
+    groups[k].forEach(function (w) { all.appendChild(wishCard(w)); });
+  });
+
+  var mine = $('tab-mine'); mine.textContent = '';
+  var taken = state.wishes.filter(function (w) { return w.byMe; });
+  if (!taken.length) mine.appendChild(el('div', 'empty', 'Вы пока ничего не взяли. Загляните во «Все желания».'));
+  taken.forEach(function (w) {
+    mine.appendChild(el('div', 'group', 'Для: ' + w.ownerName));
+    mine.appendChild(wishCard(w));
+  });
+}
+
+document.querySelectorAll('.tabs button').forEach(function (b) {
+  b.onclick = function () { tab = b.dataset.tab; render(); if (tab === 'all' || tab === 'mine') refresh(); };
+});
+
+$('joinBtn').onclick = function () {
+  var n = $('nameIn').value.trim();
+  if (!n) return toast('Введите имя');
+  call('register', [n], $('joinBtn')).then(function (me) { uid = me.id; store(KEY, uid); refresh(); });
+};
+$('nameIn').onkeydown = function (e) { if (e.key === 'Enter') $('joinBtn').click(); };
+
+$('addBtn').onclick = function () {
+  var t = $('wText').value.trim();
+  if (!t) return toast('Опишите желание');
+  call('addWish', [uid, t, $('wLink').value, $('wNote').value], $('addBtn')).then(function (s) {
+    $('wText').value = ''; $('wLink').value = ''; $('wNote').value = '';
+    tab = 'all'; setState(s); toast('Добавлено!');
+  });
+};
+
+$('copyBtn').onclick = function () {
+  var text = $('myLink').textContent;
+  try { navigator.clipboard.writeText(text).then(function () { toast('Скопировано'); }, function () { toast('Выделите ссылку и скопируйте вручную'); }); }
+  catch (e) { toast('Выделите ссылку и скопируйте вручную'); }
+};
+$('logoutBtn').onclick = function () {
+  if (!confirm('Выйти? Войти обратно можно по личной ссылке.')) return;
+  store(KEY, null); uid = ''; state = null; showLogin();
+};
+
+refresh();
+</script>
+</body>
+</html>
