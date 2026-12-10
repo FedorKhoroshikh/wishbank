@@ -24,6 +24,8 @@
   .card.done .text { text-decoration:line-through; }
   .tag { display:inline-block; font-size:12px; padding:2px 8px; border-radius:20px; background:#f1ece4; color:var(--mute); margin-top:6px; }
   .tag.me { background:#fbe6e4; color:var(--acc); }
+  .tag.warn { background:#fff1cc; color:#7a5200; }
+  .card.gone .text { text-decoration:line-through; color:var(--mute); }
   .tag.ok { background:#e3f1e8; color:var(--ok); }
   .btns { display:flex; flex-direction:column; gap:6px; flex-shrink:0; }
   button.b { padding:8px 12px; border-radius:9px; border:1px solid var(--line); background:#fff; font-size:14px; cursor:pointer; white-space:nowrap; color:var(--ink); }
@@ -36,19 +38,62 @@
   .empty { color:var(--mute); text-align:center; padding:30px 10px; }
   .box { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:16px; margin-top:16px; }
   .link { font-size:13px; background:#f5f1ea; padding:8px 10px; border-radius:8px; word-break:break-all; margin:6px 0; user-select:all; }
+  .photos { display:flex; gap:6px; flex-wrap:wrap; margin-top:8px; }
+  .photos .ph { position:relative; }
+  .photos img { width:72px; height:72px; object-fit:cover; border-radius:8px; border:1px solid var(--line); cursor:pointer; background:#f1ece4; display:block; }
+  .photos .x { position:absolute; top:-6px; right:-6px; width:22px; height:22px; border-radius:50%; border:0; background:var(--ink); color:#fff; font-size:13px; line-height:22px; padding:0; cursor:pointer; }
+  .addph { display:inline-block; margin:6px 0 10px; }
+  #viewer { position:fixed; inset:0; background:rgba(0,0,0,.88); display:none; align-items:center; justify-content:center; z-index:20; cursor:zoom-out; }
+  #viewer img { max-width:96vw; max-height:90vh; border-radius:6px; }
   #toast { position:fixed; left:50%; bottom:20px; transform:translateX(-50%); background:var(--ink); color:#fff; padding:10px 16px; border-radius:10px; font-size:14px; display:none; max-width:90%; z-index:9; }
   .hidden { display:none; }
+  button.group { display:flex; align-items:center; gap:8px; width:100%; background:none; border:0; padding:8px 0; cursor:pointer; text-align:left; font-family:inherit; }
+  button.group .chev { display:inline-block; transition:transform .15s; font-size:12px; }
+  button.group.closed .chev { transform:rotate(-90deg); }
+  button.group .cnt { font-weight:400; text-transform:none; letter-spacing:0; opacity:.8; }
+  .who { display:flex; flex-wrap:wrap; gap:8px; margin:12px 0; }
+  .who button { font-size:17px; padding:12px 18px; }
+  #themeBtn { position:fixed; top:10px; right:10px; z-index:15; width:44px; height:44px; border-radius:50%; border:1px solid var(--line); background:var(--card); font-size:22px; cursor:pointer; box-shadow:0 2px 8px rgba(0,0,0,.12); padding:0; }
+  #snow { position:fixed; inset:0; pointer-events:none; z-index:0; display:none; }
+  .wrap { position:relative; z-index:1; }
+  .garland { display:none; }
+
+  /* ---------- Новогодняя тема ---------- */
+  body.ny { --bg:#0e2233; --card:#fffaf2; --ink:#2a2622; --mute:#7d7268; --line:#e8dcc8; --acc:#c8262e; --ok:#1f7a4a;
+    background:radial-gradient(ellipse at top, #1d4466 0%, #0e2233 55%, #08151f 100%) fixed; }
+  body.ny #snow { display:block; }
+  body.ny h1 { color:#fff; font-size:26px; text-shadow:0 2px 10px rgba(255,215,120,.35); }
+  body.ny #hello, body.ny .wrap > .sub { color:#cfe0ee; }
+  body.ny .group { color:#ffd77a; }
+  body.ny .tabs { background:transparent; backdrop-filter:blur(6px); -webkit-backdrop-filter:blur(6px); }
+  body.ny .tabs button.on { background:var(--acc); border-color:var(--acc); }
+  body.ny .empty { color:#cfe0ee; }
+  body.ny .card { box-shadow:0 4px 14px rgba(0,0,0,.25); border-color:transparent; }
+  body.ny .card:not(.taken) { border-left:4px solid var(--ok); }
+  body.ny .card.taken { opacity:.7; }
+  body.ny .box { box-shadow:0 4px 14px rgba(0,0,0,.25); border-color:transparent; }
+  body.ny #themeBtn { background:#fffaf2; }
+  body.ny .garland { display:flex; justify-content:space-around; position:fixed; top:-4px; left:0; right:0; z-index:14; pointer-events:none; }
+  .garland i { width:10px; height:14px; border-radius:50%; margin-top:8px; animation:blink 1.6s infinite; box-shadow:0 0 10px currentColor; background:currentColor; }
+  .garland i:nth-child(4n+1) { color:#ff4d4d; } .garland i:nth-child(4n+2) { color:#ffd23f; animation-delay:.4s; }
+  .garland i:nth-child(4n+3) { color:#3ddc84; animation-delay:.8s; } .garland i:nth-child(4n) { color:#4dabff; animation-delay:1.2s; }
+  @keyframes blink { 0%,100% { opacity:1; } 50% { opacity:.25; } }
+  @media (prefers-reduced-motion: reduce) { .garland i { animation:none; } }
 </style>
 </head>
 <body>
+<canvas id="snow"></canvas>
+<div class="garland" aria-hidden="true"></div>
+<button id="themeBtn" title="Новогодняя тема">🎄</button>
 <div class="wrap">
-  <h1>🎁 Банк желаний</h1>
+  <h1 id="title">🎁 Банк желаний</h1>
   <div class="sub" id="hello">Загрузка…</div>
 
   <!-- вход -->
   <div id="login" class="box hidden">
-    <b>Как вас зовут?</b>
-    <div class="sub">Имя увидят остальные участники.</div>
+    <b>Кто вы? Нажмите на своё имя</b>
+    <div class="who" id="who"><span class="sub">Загружаю список…</span></div>
+    <div class="sub" style="margin-top:6px">Нет вашего имени? Впишите его:</div>
     <input id="nameIn" maxlength="40" placeholder="Например, Маша">
     <button class="b pri" id="joinBtn">Войти</button>
   </div>
@@ -70,6 +115,9 @@
       <input id="wLink" maxlength="500" placeholder="https://…">
       <label>Комментарий (необязательно)</label>
       <textarea id="wNote" maxlength="500" placeholder="Размер, цвет, подробности…"></textarea>
+      <label>Фото (необязательно, до 4 штук)</label><br>
+      <label class="b addph">📷 Выбрать фото<input id="wPhotos" type="file" accept="image/*" multiple hidden></label>
+      <div class="photos" id="wPrev"></div>
       <button class="b pri" id="addBtn">Добавить в банк</button>
       <div class="sub" style="margin-top:10px">Вы увидите своё желание в общем списке, но не узнаете, взял ли его кто-нибудь.</div>
     </div>
@@ -86,6 +134,7 @@
   </div>
 </div>
 <div id="toast"></div>
+<div id="viewer"><img alt=""></div>
 
 <script>
 // Адрес веб-приложения Apps Script (…/exec)
@@ -122,10 +171,21 @@ function call(fn, args, btn) {
   });
 }
 
+function loginAs(id) { uid = id; store(KEY, uid); refresh(); }
+
 function showLogin() {
   $('hello').textContent = 'Общий список желаний нашей компании';
   $('login').classList.remove('hidden');
   $('app').classList.add('hidden');
+  call('listPeople', []).then(function (ps) {
+    var who = $('who'); who.textContent = '';
+    if (!ps.length) who.appendChild(el('span', 'sub', 'Пока никого нет — впишите своё имя ниже.'));
+    ps.forEach(function (p) {
+      var b = el('button', 'b', p.name);
+      b.onclick = function () { if (confirm('Войти как «' + p.name + '»?')) loginAs(p.id); };
+      who.appendChild(b);
+    });
+  }, function () {});
 }
 
 function setState(s) {
@@ -142,11 +202,54 @@ function refresh() {
   call('getState', [uid]).then(setState).catch(function (e) { if (/не найден|Нужно войти/.test(e.message)) { store(KEY, null); uid = ''; showLogin(); } else { $('hello').textContent = 'Не удалось загрузить. Обновите страницу.'; } });
 }
 
+var MAX_PHOTOS = 4;
+function thumb(id, w) { return 'https://drive.google.com/thumbnail?id=' + encodeURIComponent(id) + '&sz=w' + (w || 300); }
+function openPhoto(id) {
+  var v = $('viewer'); v.querySelector('img').src = thumb(id, 1600); v.style.display = 'flex';
+}
+$('viewer').onclick = function () { this.style.display = 'none'; this.querySelector('img').src = ''; };
+
+// Уменьшаем фото до 1280px и сжимаем в JPEG, чтобы загрузка была быстрой.
+function shrink(file) {
+  return new Promise(function (res, rej) {
+    if (!/^image\//.test(file.type)) return rej(new Error('Это не картинка'));
+    var url = URL.createObjectURL(file), img = new Image();
+    img.onload = function () {
+      var k = Math.min(1, 1280 / Math.max(img.width, img.height));
+      var c = document.createElement('canvas');
+      c.width = Math.round(img.width * k); c.height = Math.round(img.height * k);
+      c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+      URL.revokeObjectURL(url);
+      res({ data: c.toDataURL('image/jpeg', 0.82).split(',')[1], mime: 'image/jpeg', preview: c.toDataURL('image/jpeg', 0.5) });
+    };
+    img.onerror = function () { URL.revokeObjectURL(url); rej(new Error('Не удалось открыть фото')); };
+    img.src = url;
+  });
+}
+
+function photoRow(ids, onRemove) {
+  var row = el('div', 'photos');
+  ids.forEach(function (id) {
+    var ph = el('div', 'ph');
+    var im = el('img'); im.src = thumb(id); im.alt = 'фото'; im.loading = 'lazy';
+    im.onclick = function () { openPhoto(id); };
+    ph.appendChild(im);
+    if (onRemove) {
+      var x = el('button', 'x', '✕'); x.title = 'Убрать фото';
+      x.onclick = function () { onRemove(id, x); };
+      ph.appendChild(x);
+    }
+    row.appendChild(ph);
+  });
+  return row;
+}
+
 function wishCard(w) {
   var card = el('div', 'card');
   var body = el('div', 'body');
   body.appendChild(el('div', 'text', w.text));
   if (w.note) body.appendChild(el('div', 'note', w.note));
+  if (w.photos && w.photos.length) body.appendChild(photoRow(w.photos));
   if (w.link && /^https?:\/\//i.test(w.link)) {
     var a = el('a', null, w.link); a.href = w.link; a.target = '_blank'; a.rel = 'noopener';
     body.appendChild(a);
@@ -159,8 +262,14 @@ function wishCard(w) {
     ed.onclick = function () { card.replaceWith(editCard(w)); };
     btns.appendChild(ed);
     var del = el('button', 'b', 'Удалить');
-    del.onclick = function () { if (confirm('Удалить желание?')) call('deleteWish', [uid, w.id], del).then(setState); };
+    del.onclick = function () { if (confirm('Удалить желание?\nЕсли его уже кто-то взял, у него останется пометка, что вы его удалили.')) call('deleteWish', [uid, w.id], del).then(setState); };
     btns.appendChild(del);
+  } else if (w.byMe && w.deleted) {
+    card.classList.add('gone');
+    body.appendChild(el('span', 'tag warn', 'Автор удалил это желание'));
+    var rm = el('button', 'b', 'Убрать из списка');
+    rm.onclick = function () { call('unreserve', [uid, w.id], rm).then(setState); };
+    btns.appendChild(rm);
   } else if (w.byMe) {
     if (w.done) card.classList.add('done');
     body.appendChild(el('span', w.done ? 'tag ok' : 'tag me', w.done ? 'выполнено' : 'вы взяли'));
@@ -185,16 +294,43 @@ function wishCard(w) {
   return card;
 }
 
-function editCard(w) {
+function editCard(w, draft) {
+  draft = draft || { text: w.text, link: w.link, note: w.note };
   var box = el('div', 'card');
   var body = el('div', 'body');
   function field(lbl, tag, val, max) {
     body.appendChild(el('label', null, lbl));
     var i = el(tag); i.value = val; i.maxLength = max; body.appendChild(i); return i;
   }
-  var t = field('Желание *', 'input', w.text, 300);
-  var l = field('Ссылка', 'input', w.link, 500);
-  var n = field('Комментарий', 'textarea', w.note, 500);
+  var t = field('Желание *', 'input', draft.text, 300);
+  var l = field('Ссылка', 'input', draft.link, 500);
+  var n = field('Комментарий', 'textarea', draft.note, 500);
+
+  // Фото меняются сразу, текст — по кнопке «Сохранить».
+  function reopen(s) {
+    state = s;
+    var nw = s.wishes.filter(function (x) { return x.id === w.id; })[0];
+    if (nw) box.replaceWith(editCard(nw, { text: t.value, link: l.value, note: n.value }));
+  }
+  body.appendChild(el('label', null, 'Фото'));
+  body.appendChild(photoRow(w.photos || [], function (id, btn) {
+    if (!confirm('Убрать это фото?')) return;
+    call('removePhoto', [uid, w.id, id], btn).then(reopen);
+  }));
+  if ((w.photos || []).length < MAX_PHOTOS) {
+    var lab = el('label', 'b addph', '📷 Добавить фото');
+    var inp = el('input'); inp.type = 'file'; inp.accept = 'image/*'; inp.hidden = true;
+    lab.appendChild(inp);
+    inp.onchange = function () {
+      var f = inp.files[0]; if (!f) return;
+      lab.firstChild.textContent = '⏳ Загружаю…';
+      shrink(f).then(function (p) { return call('addPhoto', [uid, w.id, p.data, p.mime]); })
+        .then(reopen)
+        .catch(function (e) { lab.firstChild.textContent = '📷 Добавить фото'; if (e && e.message && !/Failed|не найд/.test(e.message)) toast(e.message); });
+    };
+    body.appendChild(el('br')); body.appendChild(lab);
+  }
+  body.appendChild(el('br'));
   var save = el('button', 'b pri', 'Сохранить');
   var cancel = el('button', 'b', 'Отмена');
   save.style.marginRight = '6px';
@@ -207,6 +343,11 @@ function editCard(w) {
   box.appendChild(body);
   return box;
 }
+
+var CLOSED_KEY = 'wishbank_closed';
+var closedGroups = {};
+try { closedGroups = JSON.parse(localStorage.getItem(CLOSED_KEY) || '{}') || {}; } catch (e) { closedGroups = {}; }
+function saveClosed() { try { localStorage.setItem(CLOSED_KEY, JSON.stringify(closedGroups)); } catch (e) {} }
 
 function render() {
   ['all', 'add', 'mine'].forEach(function (t) { $('tab-' + t).classList.toggle('hidden', t !== tab); });
@@ -221,8 +362,16 @@ function render() {
     if (a === state.me.id) return -1; if (b === state.me.id) return 1;
     return groups[a][0].ownerName.localeCompare(groups[b][0].ownerName, 'ru');
   }).forEach(function (k) {
-    all.appendChild(el('div', 'group', k === state.me.id ? 'Мои желания' : groups[k][0].ownerName));
-    groups[k].forEach(function (w) { all.appendChild(wishCard(w)); });
+    var isClosed = !!closedGroups[k];
+    var head = el('button', 'group' + (isClosed ? ' closed' : ''));
+    head.setAttribute('aria-expanded', String(!isClosed));
+    head.appendChild(el('span', 'chev', '▼'));
+    head.appendChild(el('span', null, k === state.me.id ? 'Мои желания' : groups[k][0].ownerName));
+    var free = groups[k].filter(function (w) { return !w.mine && !w.taken; }).length;
+    head.appendChild(el('span', 'cnt', k === state.me.id ? '· ' + groups[k].length : '· ' + groups[k].length + (free < groups[k].length ? ', свободно ' + free : '')));
+    head.onclick = function () { closedGroups[k] = !closedGroups[k]; saveClosed(); render(); };
+    all.appendChild(head);
+    if (!isClosed) groups[k].forEach(function (w) { all.appendChild(wishCard(w)); });
   });
 
   var mine = $('tab-mine'); mine.textContent = '';
@@ -241,17 +390,39 @@ document.querySelectorAll('.tabs button').forEach(function (b) {
 $('joinBtn').onclick = function () {
   var n = $('nameIn').value.trim();
   if (!n) return toast('Введите имя');
-  call('register', [n], $('joinBtn')).then(function (me) { uid = me.id; store(KEY, uid); refresh(); });
+  call('register', [n], $('joinBtn')).then(function (me) { loginAs(me.id); });
 };
 $('nameIn').onkeydown = function (e) { if (e.key === 'Enter') $('joinBtn').click(); };
+
+var newPhotos = [];
+function showNewPhotos() {
+  var box = $('wPrev'); box.textContent = '';
+  newPhotos.forEach(function (p, i) {
+    var ph = el('div', 'ph');
+    var im = el('img'); im.src = p.preview; ph.appendChild(im);
+    var x = el('button', 'x', '✕'); x.onclick = function () { newPhotos.splice(i, 1); showNewPhotos(); };
+    ph.appendChild(x); box.appendChild(ph);
+  });
+}
+$('wPhotos').onchange = function () {
+  var files = Array.prototype.slice.call(this.files, 0, MAX_PHOTOS - newPhotos.length);
+  if (this.files.length > files.length) toast('Не больше ' + MAX_PHOTOS + ' фото');
+  this.value = '';
+  Promise.all(files.map(shrink)).then(function (ps) { newPhotos = newPhotos.concat(ps); showNewPhotos(); }, function (e) { toast(e.message); });
+};
 
 $('addBtn').onclick = function () {
   var t = $('wText').value.trim();
   if (!t) return toast('Опишите желание');
-  call('addWish', [uid, t, $('wLink').value, $('wNote').value], $('addBtn')).then(function (s) {
+  var btn = $('addBtn');
+  if (newPhotos.length) btn.textContent = '⏳ Загружаю фото…';
+  var photos = newPhotos.map(function (p) { return { data: p.data, mime: p.mime }; });
+  call('addWish', [uid, t, $('wLink').value, $('wNote').value, photos], btn).then(function (s) {
+    btn.textContent = 'Добавить в банк';
     $('wText').value = ''; $('wLink').value = ''; $('wNote').value = '';
+    newPhotos = []; showNewPhotos();
     tab = 'all'; setState(s); toast('Добавлено!');
-  });
+  }, function () { btn.textContent = 'Добавить в банк'; });
 };
 
 $('copyBtn').onclick = function () {
@@ -263,6 +434,45 @@ $('logoutBtn').onclick = function () {
   if (!confirm('Выйти? Войти обратно можно по личной ссылке.')) return;
   store(KEY, null); uid = ''; state = null; showLogin();
 };
+
+// ---------- Новогодняя тема ----------
+var THEME_KEY = 'wishbank_theme';
+var snowTimer = null;
+(function () {
+  var g = document.querySelector('.garland');
+  for (var i = 0; i < 24; i++) g.appendChild(document.createElement('i'));
+})();
+function startSnow() {
+  var c = $('snow'), ctx = c.getContext('2d'), flakes = [];
+  function size() { c.width = innerWidth; c.height = innerHeight; }
+  size(); addEventListener('resize', size);
+  var n = Math.min(90, Math.round(innerWidth / 12));
+  for (var i = 0; i < n; i++) flakes.push({ x: Math.random() * innerWidth, y: Math.random() * innerHeight, r: 1 + Math.random() * 2.6, s: .3 + Math.random() * .9, d: Math.random() * 6.28 });
+  var reduce = window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches;
+  function frame() {
+    ctx.clearRect(0, 0, c.width, c.height);
+    ctx.fillStyle = 'rgba(255,255,255,.85)';
+    flakes.forEach(function (f) {
+      if (!reduce) { f.y += f.s; f.d += .01; f.x += Math.sin(f.d) * .4; }
+      if (f.y > c.height + 5) { f.y = -5; f.x = Math.random() * c.width; }
+      ctx.beginPath(); ctx.arc(f.x, f.y, f.r, 0, 6.28); ctx.fill();
+    });
+    snowTimer = reduce ? null : requestAnimationFrame(frame);
+  }
+  frame();
+}
+function setTheme(ny) {
+  document.body.classList.toggle('ny', ny);
+  $('themeBtn').textContent = ny ? '☀️' : '🎄';
+  $('themeBtn').title = ny ? 'Обычная тема' : 'Новогодняя тема';
+  $('title').textContent = ny ? '🎄 Банк желаний' : '🎁 Банк желаний';
+  if (ny && !snowTimer) startSnow();
+  if (!ny && snowTimer) { cancelAnimationFrame(snowTimer); snowTimer = null; }
+  try { localStorage.setItem(THEME_KEY, ny ? 'ny' : 'plain'); } catch (e) {}
+}
+$('themeBtn').onclick = function () { setTheme(!document.body.classList.contains('ny')); };
+var savedTheme = ''; try { savedTheme = localStorage.getItem(THEME_KEY) || ''; } catch (e) {}
+setTheme(savedTheme === 'ny');
 
 refresh();
 </script>
