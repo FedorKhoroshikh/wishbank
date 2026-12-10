@@ -1,0 +1,54 @@
+# Заливает apps-script/ в Google Apps Script и обновляет существующее
+# развертывание веб-приложения (ссылка …/exec не меняется).
+# Нужен секрет CLASPRC_JSON — содержимое ~/.clasprc.json после `clasp login`.
+name: Deploy Apps Script
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'apps-script/**'
+      - '.clasp.json'
+      - '.github/workflows/deploy-script.yml'
+  workflow_dispatch:
+
+concurrency:
+  group: deploy-script
+  cancel-in-progress: false
+
+env:
+  DEPLOYMENT_ID: AKfycbww7olMBe9fXEpvhP5MO5_j8ZK6N7hnkpzR2DQskyzyLP7K_STOG9yAVW6EUtrw61fz
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Install clasp
+        run: npm i -g @google/clasp@3
+
+      - name: Write credentials
+        env:
+          CLASPRC: ${{ secrets.CLASPRC_JSON }}
+        run: |
+          if [ -z "$CLASPRC" ]; then echo "Secret CLASPRC_JSON is missing"; exit 1; fi
+          printf '%s' "$CLASPRC" > "$HOME/.clasprc.json"
+
+      - name: Push code
+        run: clasp push -f
+
+      - name: Update deployment
+        env:
+          MSG: ${{ github.event.head_commit.message || 'Manual deploy' }}
+        run: |
+          DESC=$(printf '%s' "$MSG" | head -n 1 | cut -c1-100)
+          clasp redeploy "$DEPLOYMENT_ID" -d "$DESC"
+
+      - name: Remove credentials
+        if: always()
+        run: rm -f "$HOME/.clasprc.json"

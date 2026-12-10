@@ -81,6 +81,8 @@
   .msg.auth .bub { background:#fbe6e4; border-color:#fbe6e4; }
   .msg.own.auth .bub { background:#c2413b; border-color:#c2413b; color:#fff; }
   .msg .rm { background:none; border:0; color:#8a8178; font-size:12px; cursor:pointer; padding:4px; font-family:inherit; }
+  .medit { width:100%; min-width:240px; min-height:70px; margin:0 0 6px; text-align:left; }
+  .mrow { display:flex; gap:6px; justify-content:flex-end; }
   #sheet .sfoot { border-top:1px solid #ebe4da; background:#fff; padding:10px 12px 18px; }
   #sheet .sfoot .row { display:flex; gap:8px; align-items:flex-end; }
   #sIn { flex:1; margin:0; min-height:44px; max-height:120px; resize:none; border-radius:22px; padding:11px 16px; background:#faf7f2; }
@@ -410,7 +412,9 @@ function fmtTime(t) {
   return ('0' + d.getDate()).slice(-2) + '.' + ('0' + (d.getMonth() + 1)).slice(-2) + ' ' + hm;
 }
 
+var lastMsgs = [];
 function renderMsgs(list) {
+  lastMsgs = list;
   var box = $('sMsgs'); box.textContent = '';
   var w = sheetWish;
   if (!list.length) box.appendChild(el('div', 'empty', w.mine ? 'Вопросов пока нет.' : 'Вопросов пока нет. Спросите первым — автор не узнает, кто спросил.'));
@@ -419,12 +423,26 @@ function renderMsgs(list) {
     maxAt = Math.max(maxAt, c.at);
     var m = el('div', 'msg' + (c.mine ? ' own' : '') + (c.byOwner ? ' auth' : ''));
     var who = c.mine ? (c.byOwner ? 'Вы · автор' : 'Вы') : (c.byOwner ? w.ownerName + ' · автор' : 'Кто-то из участников');
-    m.appendChild(el('div', 'who2', who + ' · ' + fmtTime(c.at)));
-    m.appendChild(el('div', 'bub', c.text));
+    m.appendChild(el('div', 'who2', who + ' · ' + fmtTime(c.at) + (c.edited ? ' · изменено' : '')));
+    var bub = el('div', 'bub', c.text);
+    m.appendChild(bub);
     if (c.mine) {
+      var ed = el('button', 'rm', 'изменить');
+      ed.onclick = function () {
+        var ta = el('textarea'); ta.value = c.text; ta.maxLength = 1000; ta.className = 'medit';
+        var ok = el('button', 'b pri', 'Сохранить'), no = el('button', 'b', 'Отмена');
+        var row = el('div', 'mrow'); row.appendChild(ok); row.appendChild(no);
+        bub.replaceWith(ta); ed.style.display = 'none'; rm.style.display = 'none';
+        m.appendChild(row); ta.focus();
+        no.onclick = function () { renderMsgs(lastMsgs); };
+        ok.onclick = function () {
+          var t = ta.value.trim(); if (!t) return toast('Пустое сообщение');
+          call('editComment', [uid, c.id, t], ok).then(renderMsgs);
+        };
+      };
       var rm = el('button', 'rm', 'удалить');
       rm.onclick = function () { if (confirm('Удалить это сообщение?')) call('deleteComment', [uid, c.id], rm).then(renderMsgs); };
-      m.appendChild(rm);
+      m.appendChild(ed); m.appendChild(rm);
     }
     box.appendChild(m);
   });
