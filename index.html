@@ -101,6 +101,16 @@
   .prof-top { display:flex; flex-direction:column; align-items:center; gap:10px; text-align:center; }
   .prof-top .btnrow { display:flex; gap:8px; flex-wrap:wrap; justify-content:center; }
   .who button { display:inline-flex; align-items:center; gap:8px; }
+  #crop { position:fixed; inset:0; z-index:28; background:rgba(20,16,12,.92); display:flex; flex-direction:column; align-items:center; justify-content:center; gap:16px; padding:16px; color:#fff; }
+  #crop.hidden { display:none; }
+  #cropBox { position:relative; overflow:hidden; touch-action:none; cursor:grab; background:#000; border-radius:8px; }
+  #cropBox:active { cursor:grabbing; }
+  #cropBox img { position:absolute; left:0; top:0; transform-origin:0 0; user-select:none; -webkit-user-drag:none; max-width:none; pointer-events:none; }
+  #cropBox .ring { position:absolute; inset:0; border-radius:50%; box-shadow:0 0 0 999px rgba(0,0,0,.55); border:2px solid rgba(255,255,255,.85); pointer-events:none; }
+  #crop .zoom { display:flex; align-items:center; gap:10px; width:min(300px, 86vw); font-size:20px; }
+  #crop .zoom input { flex:1; margin:0; padding:0; accent-color:#fff; }
+  #crop .hint { font-size:14px; opacity:.8; }
+  #crop .row2 { display:flex; gap:10px; }
   .who { display:flex; flex-wrap:wrap; gap:8px; margin:12px 0; }
   .who button { font-size:17px; padding:12px 18px; }
   #themeBtn { position:fixed; top:10px; right:10px; z-index:15; width:44px; height:44px; border-radius:50%; border:1px solid var(--line); background:var(--card); font-size:22px; cursor:pointer; box-shadow:0 2px 8px rgba(0,0,0,.12); padding:0; }
@@ -202,6 +212,12 @@
   </div>
 </div>
 <div id="bar" aria-hidden="true"></div>
+<div id="crop" class="hidden" role="dialog" aria-modal="true" aria-label="Выбор области фото">
+  <div class="hint">Двигайте фото пальцем или мышкой</div>
+  <div id="cropBox"><img id="cropImg" alt=""><div class="ring"></div></div>
+  <label class="zoom"><span aria-hidden="true">－</span><input id="cropZoom" type="range" min="1" max="4" step="0.01" value="1" aria-label="Масштаб"><span aria-hidden="true">＋</span></label>
+  <div class="row2"><button class="b" id="cropCancel">Отмена</button><button class="b pri" id="cropOk">Готово</button></div>
+</div>
 <div id="sheet" class="hidden">
   <div class="backdrop" id="sBack"></div>
   <div class="panel" role="dialog" aria-modal="true" aria-labelledby="sTitle">
@@ -537,7 +553,7 @@ function closeSheet() {
 
 $('sClose').onclick = closeSheet;
 $('sBack').onclick = closeSheet;
-document.addEventListener('keydown', function (e) { if (e.key === 'Escape') closeSheet(); });
+document.addEventListener('keydown', function (e) { if (e.key === 'Escape') { if (!$('crop').classList.contains('hidden')) closeCrop(); else closeSheet(); } });
 $('sIn').oninput = function () { this.style.height = 'auto'; this.style.height = Math.min(120, this.scrollHeight) + 'px'; };
 $('sSend').onclick = function () {
   var t = $('sIn').value.trim();
@@ -690,27 +706,71 @@ $('profSave').onclick = function () {
 };
 $('profName').onkeydown = function (e) { if (e.key === 'Enter') $('profSave').click(); };
 
-// Квадратное фото 400×400 из центра картинки.
-function shrinkSquare(file) {
-  return new Promise(function (res, rej) {
-    if (!/^image\//.test(file.type)) return rej(new Error('Это не картинка'));
-    var url = URL.createObjectURL(file), img = new Image();
-    img.onload = function () {
-      var side = Math.min(img.width, img.height), out = Math.min(400, side);
-      var c = document.createElement('canvas'); c.width = c.height = out;
-      c.getContext('2d').drawImage(img, (img.width - side) / 2, (img.height - side) / 2, side, side, 0, 0, out, out);
-      URL.revokeObjectURL(url);
-      res({ data: c.toDataURL('image/jpeg', 0.85).split(',')[1], mime: 'image/jpeg' });
-    };
-    img.onerror = function () { URL.revokeObjectURL(url); rej(new Error('Не удалось открыть фото')); };
-    img.src = url;
-  });
+// ---------- выбор области фото профиля ----------
+var crop = { img: null, url: '', S: 300, base: 1, z: 1, x: 0, y: 0, pts: {}, pinch: 0 };
+function cropApply() {
+  var c = crop, sc = c.base * c.z, w = c.img.naturalWidth * sc, h2 = c.img.naturalHeight * sc;
+  c.x = Math.min(0, Math.max(c.S - w, c.x)); // фото всегда закрывает круг целиком
+  c.y = Math.min(0, Math.max(c.S - h2, c.y));
+  $('cropImg').style.transform = 'translate(' + c.x + 'px,' + c.y + 'px) scale(' + sc + ')';
 }
+function cropZoomTo(z, cx, cy) {
+  var c = crop; z = Math.max(1, Math.min(4, z));
+  if (cx == null) { cx = c.S / 2; cy = c.S / 2; }
+  var k = z / c.z; c.x = cx - (cx - c.x) * k; c.y = cy - (cy - c.y) * k; c.z = z;
+  $('cropZoom').value = z; cropApply();
+}
+function openCrop(file) {
+  if (!/^image\//.test(file.type)) return toast('Это не картинка');
+  var url = URL.createObjectURL(file), img = $('cropImg');
+  img.onload = function () {
+    var c = crop; c.img = img; c.url = url;
+    c.S = Math.min(300, innerWidth - 40, innerHeight - 220);
+    $('cropBox').style.width = $('cropBox').style.height = c.S + 'px';
+    c.base = Math.max(c.S / img.naturalWidth, c.S / img.naturalHeight);
+    c.z = 1; $('cropZoom').value = 1;
+    c.x = (c.S - img.naturalWidth * c.base) / 2; c.y = (c.S - img.naturalHeight * c.base) / 2;
+    cropApply();
+    $('crop').classList.remove('hidden');
+  };
+  img.onerror = function () { URL.revokeObjectURL(url); toast('Не удалось открыть фото'); };
+  img.src = url;
+}
+function closeCrop() { $('crop').classList.add('hidden'); if (crop.url) URL.revokeObjectURL(crop.url); crop.url = ''; crop.pts = {}; }
+(function () {
+  var box = $('cropBox');
+  function local(e) { var r = box.getBoundingClientRect(); return { x: e.clientX - r.left, y: e.clientY - r.top }; }
+  box.addEventListener('pointerdown', function (e) { box.setPointerCapture(e.pointerId); crop.pts[e.pointerId] = local(e); crop.pinch = 0; });
+  box.addEventListener('pointermove', function (e) {
+    var prev = crop.pts[e.pointerId]; if (!prev) return;
+    var cur = local(e), ids = Object.keys(crop.pts);
+    if (ids.length === 2) { // щипок двумя пальцами
+      crop.pts[e.pointerId] = cur;
+      var a = crop.pts[ids[0]], b = crop.pts[ids[1]];
+      var d = Math.hypot(a.x - b.x, a.y - b.y);
+      if (crop.pinch) cropZoomTo(crop.z * d / crop.pinch, (a.x + b.x) / 2, (a.y + b.y) / 2);
+      crop.pinch = d; return;
+    }
+    crop.x += cur.x - prev.x; crop.y += cur.y - prev.y; crop.pts[e.pointerId] = cur; cropApply();
+  });
+  function up(e) { delete crop.pts[e.pointerId]; crop.pinch = 0; }
+  box.addEventListener('pointerup', up); box.addEventListener('pointercancel', up);
+  box.addEventListener('wheel', function (e) { e.preventDefault(); var p = local(e); cropZoomTo(crop.z * (e.deltaY < 0 ? 1.1 : 1 / 1.1), p.x, p.y); }, { passive: false });
+  $('cropZoom').oninput = function () { cropZoomTo(parseFloat(this.value)); };
+})();
+$('cropCancel').onclick = closeCrop;
+$('cropOk').onclick = function () {
+  var c = crop, OUT = 400, k = OUT / c.S, sc = c.base * c.z;
+  var cv = document.createElement('canvas'); cv.width = cv.height = OUT;
+  cv.getContext('2d').drawImage(c.img, c.x * k, c.y * k, c.img.naturalWidth * sc * k, c.img.naturalHeight * sc * k);
+  var data = cv.toDataURL('image/jpeg', 0.85).split(',')[1];
+  closeCrop();
+  call('setAvatar', [uid, data, 'image/jpeg']).then(function (s) { setState(s); toast('Фото обновлено'); }, function () {});
+};
 $('avaIn').onchange = function () {
   var f = this.files[0]; this.value = '';
   if (!f || busy) return;
-  shrinkSquare(f).then(function (p) { return call('setAvatar', [uid, p.data, p.mime]); })
-    .then(function (s) { setState(s); toast('Фото обновлено'); }, function (e) { if (e && e.message && !/Failed/.test(e.message)) toast(e.message); });
+  openCrop(f);
 };
 $('avaRm').onclick = function () {
   if (!confirm('Убрать фото?')) return;
