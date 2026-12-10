@@ -51,6 +51,12 @@
   button.group .chev { display:inline-block; transition:transform .15s; font-size:12px; }
   button.group.closed .chev { transform:rotate(-90deg); }
   button.group .cnt { font-weight:400; text-transform:none; letter-spacing:0; opacity:.8; }
+  #bar { position:fixed; top:0; left:0; right:0; height:3px; z-index:30; overflow:hidden; display:none; }
+  #bar::before { content:''; position:absolute; top:0; bottom:0; width:40%; background:var(--acc); animation:bar 1s ease-in-out infinite; }
+  @keyframes bar { 0% { left:-40%; } 100% { left:100%; } }
+  body.busy #bar { display:block; }
+  body.busy .wrap button, body.busy .wrap label.b { pointer-events:none; }
+  body.busy .wrap .card, body.busy .wrap .tabs { opacity:.75; transition:opacity .2s; }
   .who { display:flex; flex-wrap:wrap; gap:8px; margin:12px 0; }
   .who button { font-size:17px; padding:12px 18px; }
   #themeBtn { position:fixed; top:10px; right:10px; z-index:15; width:44px; height:44px; border-radius:50%; border:1px solid var(--line); background:var(--card); font-size:22px; cursor:pointer; box-shadow:0 2px 8px rgba(0,0,0,.12); padding:0; }
@@ -133,6 +139,7 @@
     </div>
   </div>
 </div>
+<div id="bar" aria-hidden="true"></div>
 <div id="toast"></div>
 <div id="viewer"><img alt=""></div>
 
@@ -154,18 +161,37 @@ function $(id) { return document.getElementById(id); }
 function el(tag, cls, text) { var e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; }
 function toast(msg) { var t = $('toast'); t.textContent = msg; t.style.display = 'block'; clearTimeout(toast.t); toast.t = setTimeout(function () { t.style.display = 'none'; }, 3000); }
 
+// Пока выполняется действие (взять, удалить, сохранить…), остальные кнопки не работают:
+// повторные и случайные нажатия игнорируются, сверху бежит полоска загрузки.
+var READS = { getState: 1, listPeople: 1 };
+var busy = 0, gen = 0;
+function setBusy(on, btn) {
+  busy += on ? 1 : -1;
+  document.body.classList.toggle('busy', busy > 0);
+  if (btn) {
+    if (on) { btn.dataset.label = btn.textContent; btn.textContent = '⏳ ' + btn.dataset.label; btn.disabled = true; }
+    else { if (btn.dataset.label) btn.textContent = btn.dataset.label; btn.disabled = false; }
+  }
+}
+
 function call(fn, args, btn) {
-  if (btn) btn.disabled = true;
+  var write = !READS[fn];
+  if (write && busy) return new Promise(function () {}); // уже что-то выполняется — тихо игнорируем
+  if (write) { gen++; setBusy(true, btn); } else if (btn) btn.disabled = true;
+  var myGen = gen;
+  var done = function () { if (write) setBusy(false, btn); else if (btn) btn.disabled = false; };
   return fetch(API, {
     method: 'POST',
     headers: { 'Content-Type': 'text/plain;charset=utf-8' },
     body: JSON.stringify({ action: fn, args: args })
   }).then(function (r) { return r.json(); }).then(function (r) {
-    if (btn) btn.disabled = false;
+    done();
     if (!r.ok) throw new Error(r.error);
+    // ответ на чтение, отправленное до последнего действия, устарел — не показываем его
+    if (!write && myGen !== gen) return new Promise(function () {});
     return r.data;
   }).catch(function (e) {
-    if (btn) btn.disabled = false;
+    done();
     toast(e.message === 'Failed to fetch' ? 'Нет связи, попробуйте ещё раз' : (e.message || String(e)));
     throw e;
   });
@@ -199,6 +225,7 @@ function setState(s) {
 
 function refresh() {
   if (!uid) return showLogin();
+  if (busy) return; // свежие данные и так придут с ответом на действие
   call('getState', [uid]).then(setState).catch(function (e) { if (/не найден|Нужно войти/.test(e.message)) { store(KEY, null); uid = ''; showLogin(); } else { $('hello').textContent = 'Не удалось загрузить. Обновите страницу.'; } });
 }
 
@@ -322,7 +349,7 @@ function editCard(w, draft) {
     var inp = el('input'); inp.type = 'file'; inp.accept = 'image/*'; inp.hidden = true;
     lab.appendChild(inp);
     inp.onchange = function () {
-      var f = inp.files[0]; if (!f) return;
+      var f = inp.files[0]; if (!f || busy) return;
       lab.firstChild.textContent = '⏳ Загружаю…';
       shrink(f).then(function (p) { return call('addPhoto', [uid, w.id, p.data, p.mime]); })
         .then(reopen)
