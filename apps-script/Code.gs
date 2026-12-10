@@ -15,7 +15,7 @@ function adminKey_() { return PropertiesService.getScriptProperties().getPropert
 
 var PEOPLE = 'Люди';
 var WISHES = 'Желания';
-var P_HEAD = ['id', 'имя', 'дата', 'личная ссылка'];
+var P_HEAD = ['id', 'имя', 'дата', 'личная ссылка', 'фото'];
 var W_HEAD = ['id', 'автор', 'текст', 'ссылка', 'комментарий', 'кто_взял', 'выполнено', 'дата', 'фото', 'удалено'];
 var MAX_PHOTOS = 4;
 
@@ -35,6 +35,7 @@ var ACTIONS = {
   addPhoto: addPhoto, removePhoto: removePhoto,
   reserve: reserve, unreserve: unreserve, setDone: setDone,
   listComments: listComments, addComment: addComment, deleteComment: deleteComment, editComment: editComment,
+  updateProfile: updateProfile, setAvatar: setAvatar, removeAvatar: removeAvatar,
   adminList: adminList, adminAdd: adminAdd, adminRename: adminRename, adminDelete: adminDelete
 };
 
@@ -125,7 +126,7 @@ function normName_(s) { return String(s).toLowerCase().replace(/ё/g, 'е').repl
 
 // Список участников для экрана входа «Кто вы?».
 function listPeople() {
-  return rows_(PEOPLE, P_HEAD).map(function (r) { return { id: String(r.v[0]), name: String(r.v[1]) }; })
+  return rows_(PEOPLE, P_HEAD).map(function (r) { return { id: String(r.v[0]), name: String(r.v[1]), photo: String(r.v[4] || '') }; })
     .sort(function (a, b) { return a.name.localeCompare(b.name, 'ru'); });
 }
 
@@ -146,8 +147,12 @@ function register(name) {
 
 function getState(uid) {
   var me = person_(uid);
-  var people = {};
-  rows_(PEOPLE, P_HEAD).forEach(function (r) { people[String(r.v[0])] = String(r.v[1]); });
+  var people = {}, avatars = {};
+  rows_(PEOPLE, P_HEAD).forEach(function (r) {
+    people[String(r.v[0])] = String(r.v[1]);
+    if (r.v[4]) avatars[String(r.v[0])] = String(r.v[4]);
+  });
+  me.photo = avatars[me.id] || '';
 
   var cstat = commentStats_();
   var wishes = rows_(WISHES, W_HEAD).filter(function (r) {
@@ -187,7 +192,7 @@ function getState(uid) {
       w.cmtWait = w.mine && c.lastAuthor !== me.id; // автору: последний вопрос ещё без ответа
     }
   });
-  return { me: me, wishes: wishes };
+  return { me: me, wishes: wishes, avatars: avatars };
 }
 
 function addWish(uid, text, link, note, photos) {
@@ -361,7 +366,7 @@ function adminDelete(key, id) {
     }
     var ps = rows_(PEOPLE, P_HEAD);
     for (var j = ps.length - 1; j >= 0; j--) {
-      if (String(ps[j].v[0]) === id) sheet_(PEOPLE, P_HEAD).deleteRow(ps[j].row);
+      if (String(ps[j].v[0]) === id) { trashPhotos_(ps[j].v[4] ? [String(ps[j].v[4])] : []); sheet_(PEOPLE, P_HEAD).deleteRow(ps[j].row); }
     }
     purgeComments_(function (c) { return String(c[2]) === id; });
     return adminList(key);
@@ -545,5 +550,57 @@ function editComment(uid, cid, text) {
       }
     }
     throw new Error('Сообщение не найдено');
+  });
+}
+
+// ---------- профиль ----------
+
+function personRow_(uid) {
+  var ps = rows_(PEOPLE, P_HEAD);
+  for (var i = 0; i < ps.length; i++) if (String(ps[i].v[0]) === String(uid)) return ps[i];
+  throw new Error('Участник не найден — войдите заново');
+}
+
+function headerAvatar_() {
+  var s = sheet_(PEOPLE, P_HEAD);
+  if (!s.getRange(1, 5).getValue()) s.getRange(1, 1, 1, P_HEAD.length).setValues([P_HEAD]);
+}
+
+function updateProfile(uid, name) {
+  person_(uid);
+  name = clean_(name, 40);
+  if (!name) throw new Error('Введите имя');
+  return withLock_(function () {
+    var ps = rows_(PEOPLE, P_HEAD), row = null;
+    for (var i = 0; i < ps.length; i++) {
+      if (String(ps[i].v[0]) === String(uid)) row = ps[i];
+      else if (normName_(ps[i].v[1]) === normName_(name)) throw new Error('Такое имя уже есть у другого участника');
+    }
+    sheet_(PEOPLE, P_HEAD).getRange(row.row, 2).setValue(name);
+    return getState(uid);
+  });
+}
+
+function setAvatar(uid, data, mime) {
+  person_(uid);
+  var fid = savePhoto_(data, mime); // загрузка до блокировки
+  return withLock_(function () {
+    headerAvatar_();
+    var r = personRow_(uid);
+    if (r.v[4]) trashPhotos_([String(r.v[4])]);
+    sheet_(PEOPLE, P_HEAD).getRange(r.row, 5).setValue(fid);
+    return getState(uid);
+  });
+}
+
+function removeAvatar(uid) {
+  person_(uid);
+  return withLock_(function () {
+    var r = personRow_(uid);
+    if (r.v[4]) {
+      trashPhotos_([String(r.v[4])]);
+      sheet_(PEOPLE, P_HEAD).getRange(r.row, 5).setValue('');
+    }
+    return getState(uid);
   });
 }

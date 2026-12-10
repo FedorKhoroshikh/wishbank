@@ -28,7 +28,7 @@
   .card.gone .text { text-decoration:line-through; color:var(--mute); }
   .tag.ok { background:#e3f1e8; color:var(--ok); }
   .btns { display:flex; flex-direction:column; gap:6px; flex-shrink:0; }
-  button.b { padding:8px 12px; border-radius:9px; border:1px solid var(--line); background:#fff; font-size:14px; cursor:pointer; white-space:nowrap; color:var(--ink); }
+  button.b, label.b { display:inline-block; padding:8px 12px; border-radius:9px; border:1px solid var(--line); background:#fff; font-size:14px; cursor:pointer; white-space:nowrap; color:var(--ink); }
   button.b.pri { background:var(--acc); border-color:var(--acc); color:#fff; }
   button.b.okb { background:var(--ok); border-color:var(--ok); color:#fff; }
   button.b:disabled { opacity:.5; cursor:default; }
@@ -89,6 +89,18 @@
   #sSend { width:44px; height:44px; border-radius:50%; border:0; background:#c2413b; color:#fff; font-size:20px; cursor:pointer; flex-shrink:0; }
   #sSend:disabled { opacity:.5; }
   #sHint { padding:6px 8px 0; }
+  .ava { display:inline-flex; align-items:center; justify-content:center; border-radius:50%; overflow:hidden; flex-shrink:0; color:#fff; font-weight:600; letter-spacing:.02em; text-transform:none; user-select:none; }
+  .ava img { width:100%; height:100%; object-fit:cover; display:block; }
+  button.group .ava { margin-left:2px; }
+  #meBtn.hidden { display:none; }
+  #meBtn { display:flex; align-items:center; gap:10px; margin-top:8px; padding:4px 12px 4px 4px; border:1px solid var(--line); background:var(--card); border-radius:30px; cursor:pointer; font:inherit; color:var(--ink); max-width:100%; }
+  #meBtn .nm { font-size:15px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  #meBtn .go { color:var(--mute); font-size:13px; white-space:nowrap; }
+  .back { display:inline-flex; align-items:center; gap:6px; margin:14px 0 6px; padding:8px 12px 8px 8px; border:0; background:none; font:inherit; font-size:15px; color:var(--ink); cursor:pointer; }
+  body.ny .back { color:#fff; }
+  .prof-top { display:flex; flex-direction:column; align-items:center; gap:10px; text-align:center; }
+  .prof-top .btnrow { display:flex; gap:8px; flex-wrap:wrap; justify-content:center; }
+  .who button { display:inline-flex; align-items:center; gap:8px; }
   .who { display:flex; flex-wrap:wrap; gap:8px; margin:12px 0; }
   .who button { font-size:17px; padding:12px 18px; }
   #themeBtn { position:fixed; top:10px; right:10px; z-index:15; width:44px; height:44px; border-radius:50%; border:1px solid var(--line); background:var(--card); font-size:22px; cursor:pointer; box-shadow:0 2px 8px rgba(0,0,0,.12); padding:0; }
@@ -126,6 +138,7 @@
 <div class="wrap">
   <h1 id="title">🎁 Банк желаний</h1>
   <div class="sub" id="hello">Загрузка…</div>
+  <button id="meBtn" class="hidden" aria-label="Мой профиль"><span id="meAva"></span><span class="nm" id="meName"></span><span class="go">Профиль ›</span></button>
 
   <!-- вход -->
   <div id="login" class="box hidden">
@@ -138,7 +151,7 @@
 
   <!-- приложение -->
   <div id="app" class="hidden">
-    <div class="tabs">
+    <div class="tabs" id="tabsBar">
       <button data-tab="all" class="on">Все желания</button>
       <button data-tab="add">Добавить</button>
       <button data-tab="mine">Я взял</button>
@@ -162,12 +175,29 @@
 
     <div id="tab-mine" class="hidden"></div>
 
-    <div class="box">
-      <b>Ваша личная ссылка</b>
-      <div class="sub">Откройте её на другом устройстве, чтобы войти как вы. Никому не отправляйте.</div>
-      <div class="link" id="myLink"></div>
-      <button class="b" id="copyBtn">Скопировать</button>
-      <button class="b" id="logoutBtn">Выйти</button>
+    <div id="tab-profile" class="hidden">
+      <button class="back" id="backBtn">← К желаниям</button>
+      <div class="box prof-top">
+        <span id="profAva"></span>
+        <div class="btnrow">
+          <label class="b">📷 Выбрать фото<input id="avaIn" type="file" accept="image/*" hidden></label>
+          <button class="b" id="avaRm">Убрать фото</button>
+        </div>
+        <div class="sub">Если фото нет, показываются первые буквы имени.</div>
+      </div>
+      <div class="box">
+        <b>Ваше имя</b>
+        <div class="sub">Так вас видят остальные участники.</div>
+        <input id="profName" maxlength="40">
+        <button class="b pri" id="profSave">Сохранить имя</button>
+      </div>
+      <div class="box">
+        <b>Ваша личная ссылка</b>
+        <div class="sub">Откройте её на другом устройстве, чтобы войти как вы. Никому не отправляйте.</div>
+        <div class="link" id="myLink"></div>
+        <button class="b" id="copyBtn">Скопировать</button>
+        <button class="b" id="logoutBtn">Выйти</button>
+      </div>
     </div>
   </div>
 </div>
@@ -247,17 +277,43 @@ function call(fn, args, btn) {
   });
 }
 
+// Кружок: фото или 1–2 буквы имени («Бабушка Света» → «БС»).
+var AVA_COLORS = ['#c2413b', '#3d8b5a', '#2f6496', '#a0621b', '#7b4fa0', '#2a7f7f', '#b5487a', '#56662a'];
+function initials(name) {
+  var w = String(name || '?').trim().split(/\s+/).filter(Boolean);
+  if (!w.length) return '?';
+  return (w.length > 1 ? w[0].charAt(0) + w[1].charAt(0) : w[0].charAt(0)).toUpperCase();
+}
+function avatarEl(name, photo, size) {
+  var a = el('span', 'ava');
+  a.style.width = a.style.height = size + 'px';
+  a.style.fontSize = Math.round(size * (initials(name).length > 1 ? .38 : .45)) + 'px';
+  a.setAttribute('aria-hidden', 'true');
+  if (photo) {
+    var im = el('img'); im.alt = ''; im.src = thumb(photo, size > 60 ? 400 : 120); a.style.background = '#e8e0d4';
+    a.appendChild(im);
+  } else {
+    var hsh = 0; String(name).split('').forEach(function (ch) { hsh = (hsh * 31 + ch.charCodeAt(0)) >>> 0; });
+    a.style.background = AVA_COLORS[hsh % AVA_COLORS.length];
+    a.textContent = initials(name);
+  }
+  return a;
+}
+function avaFor(id, name, size) { return avatarEl(name, (state && state.avatars && state.avatars[id]) || '', size); }
+
 function loginAs(id) { uid = id; store(KEY, uid); refresh(); }
 
 function showLogin() {
   $('hello').textContent = 'Общий список желаний нашей компании';
   $('login').classList.remove('hidden');
   $('app').classList.add('hidden');
+  $('meBtn').classList.add('hidden');
   call('listPeople', []).then(function (ps) {
     var who = $('who'); who.textContent = '';
     if (!ps.length) who.appendChild(el('span', 'sub', 'Пока никого нет — впишите своё имя ниже.'));
     ps.forEach(function (p) {
-      var b = el('button', 'b', p.name);
+      var b = el('button', 'b');
+      b.appendChild(avatarEl(p.name, p.photo, 30)); b.appendChild(document.createTextNode(p.name));
       b.onclick = function () { if (confirm('Войти как «' + p.name + '»?')) loginAs(p.id); };
       who.appendChild(b);
     });
@@ -268,7 +324,13 @@ function setState(s) {
   state = s;
   $('login').classList.add('hidden');
   $('app').classList.remove('hidden');
-  $('hello').textContent = 'Привет, ' + s.me.name + '!';
+  $('hello').textContent = '';
+  $('meBtn').classList.remove('hidden');
+  var ma = $('meAva'); ma.textContent = ''; ma.appendChild(avatarEl(s.me.name, s.me.photo, 36));
+  $('meName').textContent = 'Привет, ' + s.me.name + '!';
+  var pa = $('profAva'); pa.textContent = ''; pa.appendChild(avatarEl(s.me.name, s.me.photo, 112));
+  $('avaRm').style.display = s.me.photo ? '' : 'none';
+  if (document.activeElement !== $('profName')) $('profName').value = s.me.name;
   $('myLink').textContent = appUrl ? appUrl + '?u=' + s.me.id : '(ссылка появится после развёртывания)';
   render();
 }
@@ -539,7 +601,8 @@ try { closedGroups = JSON.parse(localStorage.getItem(CLOSED_KEY) || '{}') || {};
 function saveClosed() { try { localStorage.setItem(CLOSED_KEY, JSON.stringify(closedGroups)); } catch (e) {} }
 
 function render() {
-  ['all', 'add', 'mine'].forEach(function (t) { $('tab-' + t).classList.toggle('hidden', t !== tab); });
+  ['all', 'add', 'mine', 'profile'].forEach(function (t) { $('tab-' + t).classList.toggle('hidden', t !== tab); });
+  $('tabsBar').classList.toggle('hidden', tab === 'profile');
   document.querySelectorAll('.tabs button').forEach(function (b) { b.classList.toggle('on', b.dataset.tab === tab); });
 
   var all = $('tab-all'); all.textContent = '';
@@ -555,6 +618,7 @@ function render() {
     var head = el('button', 'group' + (isClosed ? ' closed' : ''));
     head.setAttribute('aria-expanded', String(!isClosed));
     head.appendChild(el('span', 'chev', '▼'));
+    head.appendChild(avaFor(k, k === state.me.id ? state.me.name : groups[k][0].ownerName, 26));
     head.appendChild(el('span', null, k === state.me.id ? 'Мои желания' : groups[k][0].ownerName));
     var free = groups[k].filter(function (w) { return !w.mine && !w.taken; }).length;
     head.appendChild(el('span', 'cnt', k === state.me.id ? '· ' + groups[k].length : '· ' + groups[k].length + (free < groups[k].length ? ', свободно ' + free : '')));
@@ -567,7 +631,9 @@ function render() {
   var taken = state.wishes.filter(function (w) { return w.byMe; });
   if (!taken.length) mine.appendChild(el('div', 'empty', 'Вы пока ничего не взяли. Загляните во «Все желания».'));
   taken.forEach(function (w) {
-    mine.appendChild(el('div', 'group', 'Для: ' + w.ownerName));
+    var g = el('div', 'group'); g.style.display = 'flex'; g.style.alignItems = 'center'; g.style.gap = '8px';
+    g.appendChild(avaFor(w.owner, w.ownerName, 26)); g.appendChild(el('span', null, 'Для: ' + w.ownerName));
+    mine.appendChild(g);
     mine.appendChild(wishCard(w));
   });
 }
@@ -614,6 +680,43 @@ $('addBtn').onclick = function () {
   }, function () { btn.textContent = 'Добавить в банк'; });
 };
 
+$('meBtn').onclick = function () { tab = 'profile'; render(); scrollTo(0, 0); };
+$('backBtn').onclick = function () { tab = 'all'; render(); refresh(); };
+$('profSave').onclick = function () {
+  var n = $('profName').value.trim();
+  if (!n) return toast('Введите имя');
+  if (n === state.me.name) return toast('Имя не изменилось');
+  call('updateProfile', [uid, n], $('profSave')).then(function (s) { $('profName').blur(); setState(s); toast('Имя сохранено'); });
+};
+$('profName').onkeydown = function (e) { if (e.key === 'Enter') $('profSave').click(); };
+
+// Квадратное фото 400×400 из центра картинки.
+function shrinkSquare(file) {
+  return new Promise(function (res, rej) {
+    if (!/^image\//.test(file.type)) return rej(new Error('Это не картинка'));
+    var url = URL.createObjectURL(file), img = new Image();
+    img.onload = function () {
+      var side = Math.min(img.width, img.height), out = Math.min(400, side);
+      var c = document.createElement('canvas'); c.width = c.height = out;
+      c.getContext('2d').drawImage(img, (img.width - side) / 2, (img.height - side) / 2, side, side, 0, 0, out, out);
+      URL.revokeObjectURL(url);
+      res({ data: c.toDataURL('image/jpeg', 0.85).split(',')[1], mime: 'image/jpeg' });
+    };
+    img.onerror = function () { URL.revokeObjectURL(url); rej(new Error('Не удалось открыть фото')); };
+    img.src = url;
+  });
+}
+$('avaIn').onchange = function () {
+  var f = this.files[0]; this.value = '';
+  if (!f || busy) return;
+  shrinkSquare(f).then(function (p) { return call('setAvatar', [uid, p.data, p.mime]); })
+    .then(function (s) { setState(s); toast('Фото обновлено'); }, function (e) { if (e && e.message && !/Failed/.test(e.message)) toast(e.message); });
+};
+$('avaRm').onclick = function () {
+  if (!confirm('Убрать фото?')) return;
+  call('removeAvatar', [uid], $('avaRm')).then(function (s) { setState(s); });
+};
+
 $('copyBtn').onclick = function () {
   var text = $('myLink').textContent;
   try { navigator.clipboard.writeText(text).then(function () { toast('Скопировано'); }, function () { toast('Выделите ссылку и скопируйте вручную'); }); }
@@ -621,7 +724,7 @@ $('copyBtn').onclick = function () {
 };
 $('logoutBtn').onclick = function () {
   if (!confirm('Выйти? Войти обратно можно по личной ссылке.')) return;
-  store(KEY, null); uid = ''; state = null; showLogin();
+  store(KEY, null); uid = ''; state = null; tab = 'all'; showLogin();
 };
 
 // ---------- Новогодняя тема ----------
