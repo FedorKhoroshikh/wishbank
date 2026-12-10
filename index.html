@@ -57,6 +57,36 @@
   body.busy #bar { display:block; }
   body.busy .wrap button, body.busy .wrap label.b { pointer-events:none; }
   body.busy .wrap .card, body.busy .wrap .tabs { opacity:.75; transition:opacity .2s; }
+  .meta { display:flex; align-items:center; justify-content:space-between; gap:8px; margin-top:2px; }
+  .meta .tag { margin-top:0; }
+  button.chat { position:relative; display:inline-flex; align-items:center; gap:4px; height:40px; min-width:40px; padding:0 6px; margin:-4px -6px -8px 0; border:0; background:none; color:var(--mute); font-weight:600; font-size:14px; font-family:inherit; cursor:pointer; }
+  button.chat.has { color:#5c534b; }
+  button.chat.new { color:var(--acc); }
+  button.chat .dot { position:absolute; top:7px; left:21px; width:9px; height:9px; border-radius:50%; background:var(--acc); border:2px solid var(--card); }
+  #sheet { position:fixed; inset:0; z-index:25; }
+  #sheet .backdrop { position:absolute; inset:0; background:rgba(30,25,20,.55); }
+  #sheet .panel { position:absolute; left:0; right:0; bottom:0; top:max(60px, 10vh); max-width:680px; margin:0 auto; background:#faf7f2; color:#2a2622; border-radius:20px 20px 0 0; display:flex; flex-direction:column; }
+  #sheet .grab { width:40px; height:5px; border-radius:3px; background:#ddd5ca; margin:8px auto 0; }
+  #sheet .shead { display:flex; gap:12px; align-items:flex-start; padding:10px 16px 12px; border-bottom:1px solid #ebe4da; }
+  #sheet .shead > div { flex:1; min-width:0; }
+  #sTitle { font-size:18px; font-weight:600; margin-top:2px; word-wrap:break-word; }
+  #sClose { width:44px; height:44px; border-radius:50%; border:0; background:#f1ece4; font-size:18px; cursor:pointer; flex-shrink:0; color:#2a2622; }
+  #sMsgs { flex:1; overflow-y:auto; padding:16px; display:flex; flex-direction:column; gap:14px; }
+  .msg { max-width:82%; align-self:flex-start; }
+  .msg .who2 { font-size:12px; color:#6e645b; margin:0 4px 4px; }
+  .msg .bub { background:#fff; border:1px solid #ebe4da; border-radius:4px 14px 14px 14px; padding:10px 12px; font-size:15px; white-space:pre-wrap; word-wrap:break-word; }
+  .msg.own { align-self:flex-end; text-align:right; }
+  .msg.own .bub { background:#2a2622; color:#fff; border-color:#2a2622; border-radius:14px 4px 14px 14px; text-align:left; }
+  .msg.auth .who2 { color:#9d2f2a; font-weight:600; }
+  .msg.auth .bub { background:#fbe6e4; border-color:#fbe6e4; }
+  .msg.own.auth .bub { background:#c2413b; border-color:#c2413b; color:#fff; }
+  .msg .rm { background:none; border:0; color:#8a8178; font-size:12px; cursor:pointer; padding:4px; font-family:inherit; }
+  #sheet .sfoot { border-top:1px solid #ebe4da; background:#fff; padding:10px 12px 18px; }
+  #sheet .sfoot .row { display:flex; gap:8px; align-items:flex-end; }
+  #sIn { flex:1; margin:0; min-height:44px; max-height:120px; resize:none; border-radius:22px; padding:11px 16px; background:#faf7f2; }
+  #sSend { width:44px; height:44px; border-radius:50%; border:0; background:#c2413b; color:#fff; font-size:20px; cursor:pointer; flex-shrink:0; }
+  #sSend:disabled { opacity:.5; }
+  #sHint { padding:6px 8px 0; }
   .who { display:flex; flex-wrap:wrap; gap:8px; margin:12px 0; }
   .who button { font-size:17px; padding:12px 18px; }
   #themeBtn { position:fixed; top:10px; right:10px; z-index:15; width:44px; height:44px; border-radius:50%; border:1px solid var(--line); background:var(--card); font-size:22px; cursor:pointer; box-shadow:0 2px 8px rgba(0,0,0,.12); padding:0; }
@@ -140,6 +170,24 @@
   </div>
 </div>
 <div id="bar" aria-hidden="true"></div>
+<div id="sheet" class="hidden">
+  <div class="backdrop" id="sBack"></div>
+  <div class="panel" role="dialog" aria-modal="true" aria-labelledby="sTitle">
+    <div class="grab"></div>
+    <div class="shead">
+      <div><div class="sub" id="sOwner"></div><div id="sTitle"></div></div>
+      <button id="sClose" aria-label="Закрыть">✕</button>
+    </div>
+    <div id="sMsgs"></div>
+    <div class="sfoot">
+      <div class="row" id="sRow">
+        <textarea id="sIn" rows="1" maxlength="1000" aria-label="Сообщение"></textarea>
+        <button id="sSend" aria-label="Отправить">➤</button>
+      </div>
+      <div class="sub" id="sHint"></div>
+    </div>
+  </div>
+</div>
 <div id="toast"></div>
 <div id="viewer"><img alt=""></div>
 
@@ -163,7 +211,7 @@ function toast(msg) { var t = $('toast'); t.textContent = msg; t.style.display =
 
 // Пока выполняется действие (взять, удалить, сохранить…), остальные кнопки не работают:
 // повторные и случайные нажатия игнорируются, сверху бежит полоска загрузки.
-var READS = { getState: 1, listPeople: 1 };
+var READS = { getState: 1, listPeople: 1, listComments: 1 };
 var busy = 0, gen = 0;
 function setBusy(on, btn) {
   busy += on ? 1 : -1;
@@ -316,10 +364,106 @@ function wishCard(w) {
     r.onclick = function () { call('reserve', [uid, w.id], r).then(function (s) { setState(s); toast('Готово! Это теперь ваше задание 🤫'); }); };
     btns.appendChild(r);
   }
+  // строка с пометкой и значком вопросов
+  var meta = el('div', 'meta');
+  var last = body.lastChild;
+  if (last && last.classList && last.classList.contains('tag')) { body.removeChild(last); meta.appendChild(last); }
+  else meta.appendChild(el('span'));
+  meta.appendChild(chatBtn(w));
+  body.appendChild(meta);
   card.appendChild(body);
   card.appendChild(btns);
   return card;
 }
+
+// ---------- вопросы к желаниям ----------
+var SEEN_KEY = 'wishbank_seen';
+var seen = {};
+try { seen = JSON.parse(localStorage.getItem(SEEN_KEY) || '{}') || {}; } catch (e) { seen = {}; }
+function saveSeen() { try { localStorage.setItem(SEEN_KEY, JSON.stringify(seen)); } catch (e) {} }
+
+function isNew(w) {
+  if (!w.cmt) return false;
+  if (w.mine) return !!w.cmtWait;                       // автору: вопрос ждёт ответа
+  return !w.cmtLastMine && (w.cmtAt || 0) > (seen[w.id] || 0); // участнику: новый ответ
+}
+
+var CHAT_SVG = '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a8 8 0 0 1-11.5 7.2L4 21l1.8-5.5A8 8 0 1 1 21 12z"></path></svg>';
+function chatBtn(w) {
+  var nw = isNew(w);
+  var b = el('button', 'chat' + (w.cmt ? ' has' : '') + (nw ? ' new' : ''));
+  b.innerHTML = CHAT_SVG;
+  if (w.cmt) b.appendChild(document.createTextNode(String(w.cmt)));
+  if (nw) b.appendChild(el('span', 'dot'));
+  b.setAttribute('aria-label', w.cmt ? 'Вопросы: ' + w.cmt + (nw ? (w.mine ? ', ждёт ответа' : ', есть новый ответ') : '') : 'Задать вопрос');
+  b.title = b.getAttribute('aria-label');
+  b.onclick = function () { openSheet(w); };
+  return b;
+}
+
+var sheetWish = null;
+function fmtTime(t) {
+  if (!t) return '';
+  var d = new Date(t), now = new Date();
+  var hm = ('0' + d.getHours()).slice(-2) + ':' + ('0' + d.getMinutes()).slice(-2);
+  if (d.toDateString() === now.toDateString()) return 'сегодня ' + hm;
+  return ('0' + d.getDate()).slice(-2) + '.' + ('0' + (d.getMonth() + 1)).slice(-2) + ' ' + hm;
+}
+
+function renderMsgs(list) {
+  var box = $('sMsgs'); box.textContent = '';
+  var w = sheetWish;
+  if (!list.length) box.appendChild(el('div', 'empty', w.mine ? 'Вопросов пока нет.' : 'Вопросов пока нет. Спросите первым — автор не узнает, кто спросил.'));
+  var maxAt = 0;
+  list.forEach(function (c) {
+    maxAt = Math.max(maxAt, c.at);
+    var m = el('div', 'msg' + (c.mine ? ' own' : '') + (c.byOwner ? ' auth' : ''));
+    var who = c.mine ? (c.byOwner ? 'Вы · автор' : 'Вы') : (c.byOwner ? w.ownerName + ' · автор' : 'Кто-то из участников');
+    m.appendChild(el('div', 'who2', who + ' · ' + fmtTime(c.at)));
+    m.appendChild(el('div', 'bub', c.text));
+    if (c.mine) {
+      var rm = el('button', 'rm', 'удалить');
+      rm.onclick = function () { if (confirm('Удалить это сообщение?')) call('deleteComment', [uid, c.id], rm).then(renderMsgs); };
+      m.appendChild(rm);
+    }
+    box.appendChild(m);
+  });
+  box.scrollTop = box.scrollHeight;
+  if (maxAt) { seen[w.id] = Math.max(seen[w.id] || 0, maxAt); saveSeen(); }
+}
+
+function openSheet(w) {
+  sheetWish = w;
+  $('sOwner').textContent = w.mine ? 'Ваше желание' : 'Желание: ' + w.ownerName;
+  $('sTitle').textContent = w.text;
+  var closedW = !!w.deleted;
+  $('sRow').style.display = closedW ? 'none' : '';
+  $('sIn').value = '';
+  $('sIn').placeholder = w.mine ? 'Ответить…' : 'Задать вопрос…';
+  $('sHint').textContent = closedW ? 'Автор удалил это желание' : (w.mine ? 'Ответ увидят все участники' : w.ownerName + ' не узнает, кто спросил');
+  $('sMsgs').textContent = ''; $('sMsgs').appendChild(el('div', 'empty', 'Загружаю…'));
+  $('sheet').classList.remove('hidden');
+  document.body.style.overflow = 'hidden';
+  call('listComments', [uid, w.id]).then(renderMsgs, function () { closeSheet(); });
+}
+
+function closeSheet() {
+  if ($('sheet').classList.contains('hidden')) return;
+  $('sheet').classList.add('hidden');
+  document.body.style.overflow = '';
+  sheetWish = null;
+  refresh(); // обновить значки
+}
+
+$('sClose').onclick = closeSheet;
+$('sBack').onclick = closeSheet;
+document.addEventListener('keydown', function (e) { if (e.key === 'Escape') closeSheet(); });
+$('sIn').oninput = function () { this.style.height = 'auto'; this.style.height = Math.min(120, this.scrollHeight) + 'px'; };
+$('sSend').onclick = function () {
+  var t = $('sIn').value.trim();
+  if (!t || !sheetWish) return;
+  call('addComment', [uid, sheetWish.id, t], $('sSend')).then(function (list) { $('sIn').value = ''; $('sIn').style.height = ''; renderMsgs(list); });
+};
 
 function editCard(w, draft) {
   draft = draft || { text: w.text, link: w.link, note: w.note };
