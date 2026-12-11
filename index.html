@@ -833,7 +833,8 @@ $('logoutBtn').onclick = function () {
 };
 
 // ---------- Новогодняя тема ----------
-var THEME_KEY = 'wishbank_theme';
+// Новый ключ: прежний сохранялся при каждом заходе, а не только по выбору человека.
+var THEME_KEY = 'wishbank_theme_choice';
 var snowTimer = null;
 (function () {
   var g = document.querySelector('.garland');
@@ -858,18 +859,18 @@ function startSnow() {
   }
   frame();
 }
-function setTheme(ny) {
+function setTheme(ny, remember) {
   document.body.classList.toggle('ny', ny);
   $('themeBtn').textContent = ny ? '☀️' : '🎄';
   $('themeBtn').title = ny ? 'Обычная тема' : 'Новогодняя тема';
   $('title').textContent = ny ? '🎄 Банк желаний' : '🎁 Банк желаний';
   if (ny && !snowTimer) startSnow();
   if (!ny && snowTimer) { cancelAnimationFrame(snowTimer); snowTimer = null; }
-  try { localStorage.setItem(THEME_KEY, ny ? 'ny' : 'plain'); } catch (e) {}
+  if (remember) { try { localStorage.setItem(THEME_KEY, ny ? 'ny' : 'plain'); } catch (e) {} }
 }
-$('themeBtn').onclick = function () { setTheme(!document.body.classList.contains('ny')); };
+$('themeBtn').onclick = function () { setTheme(!document.body.classList.contains('ny'), true); };
 var savedTheme = ''; try { savedTheme = localStorage.getItem(THEME_KEY) || ''; } catch (e) {}
-setTheme(savedTheme === 'ny');
+setTheme(savedTheme !== 'plain'); // по умолчанию — новогодняя
 
 refresh();
 </script>
