@@ -459,7 +459,7 @@ function removeWishRow_(w) {
 // Ответы автора желания подписаны его именем.
 
 var COMMENTS = 'Комментарии';
-var C_HEAD = ['id', 'желание', 'кто', 'текст', 'дата'];
+var C_HEAD = ['id', 'желание', 'кто', 'текст', 'дата', 'изменено', 'ответ на'];
 
 function commentStats_() {
   var out = {};
@@ -498,6 +498,7 @@ function listComments(uid, wid) {
         text: String(r.v[3]),
         at: new Date(r.v[4]).getTime() || 0,
         edited: !!r.v[5],
+        replyTo: String(r.v[6] || ''),
         mine: who === me.id,
         byOwner: who === owner
       };
@@ -505,14 +506,19 @@ function listComments(uid, wid) {
     .sort(function (a, b) { return a.at - b.at; });
 }
 
-function addComment(uid, wid, text) {
+function addComment(uid, wid, text, replyTo) {
   var me = person_(uid);
   text = clean_(text, 1000);
   if (!text) throw new Error('Напишите сообщение');
   return withLock_(function () {
     var w = visibleWish_(me, wid);
     if (deleted_(w.v)) throw new Error('Желание удалено автором');
-    sheet_(COMMENTS, C_HEAD).appendRow([newId_(), String(wid), me.id, text, new Date()]);
+    var cs = sheet_(COMMENTS, C_HEAD);
+    if (cs.getRange(1, 7).getValue() !== 'ответ на') cs.getRange(1, 1, 1, C_HEAD.length).setValues([C_HEAD]);
+    // отвечать можно только на сообщение из этого же обсуждения
+    replyTo = String(replyTo || '');
+    if (replyTo && !rows_(COMMENTS, C_HEAD).some(function (r) { return String(r.v[0]) === replyTo && String(r.v[1]) === String(wid); })) replyTo = '';
+    cs.appendRow([newId_(), String(wid), me.id, text, new Date(), '', replyTo]);
     return listComments(uid, wid);
   });
 }

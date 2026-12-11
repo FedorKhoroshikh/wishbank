@@ -83,6 +83,18 @@
   .msg .rm { background:none; border:0; color:#8a8178; font-size:12px; cursor:pointer; padding:4px; font-family:inherit; }
   .medit { width:100%; min-width:240px; min-height:70px; margin:0 0 6px; text-align:left; }
   .mrow { display:flex; gap:6px; justify-content:flex-end; }
+  .quote { display:block; width:100%; text-align:left; border:0; border-left:3px solid var(--acc); background:rgba(0,0,0,.06); border-radius:6px; padding:5px 8px; margin:0 0 6px; font:inherit; font-size:13px; color:inherit; cursor:pointer; }
+  .msg.own .quote { background:rgba(255,255,255,.15); border-left-color:#fff; }
+  .quote b { display:block; font-size:12px; }
+  .quote span { display:block; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; opacity:.85; }
+  .msg.flash .bub { animation:flash 1.2s; }
+  @keyframes flash { 0%,40% { box-shadow:0 0 0 3px var(--acc); } 100% { box-shadow:0 0 0 3px transparent; } }
+  #sReply { display:flex; align-items:center; gap:8px; margin:0 0 8px; padding:6px 6px 6px 10px; border-left:3px solid var(--acc); background:#faf7f2; border-radius:6px; }
+  #sReply.hidden { display:none; }
+  #sReply .rq { flex:1; min-width:0; font-size:13px; }
+  #sReply .rq b { display:block; color:var(--acc); font-size:12px; }
+  #sReply .rq span { display:block; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; color:#5c534b; }
+  #sReplyX { width:36px; height:36px; border:0; background:none; font-size:16px; cursor:pointer; color:#8a8178; flex-shrink:0; }
   #sheet .sfoot { border-top:1px solid #ebe4da; background:#fff; padding:10px 12px 18px; }
   #sheet .sfoot .row { display:flex; gap:8px; align-items:flex-end; }
   #sIn { flex:1; margin:0; min-height:44px; max-height:120px; resize:none; border-radius:22px; padding:11px 16px; background:#faf7f2; }
@@ -228,6 +240,10 @@
     </div>
     <div id="sMsgs"></div>
     <div class="sfoot">
+      <div id="sReply" class="hidden">
+        <div class="rq"><b id="sReplyWho"></b><span id="sReplyText"></span></div>
+        <button id="sReplyX" aria-label="Отменить ответ">✕</button>
+      </div>
       <div class="row" id="sRow">
         <textarea id="sIn" rows="1" maxlength="1000" aria-label="Сообщение"></textarea>
         <button id="sSend" aria-label="Отправить">➤</button>
@@ -491,26 +507,53 @@ function fmtTime(t) {
 }
 
 var lastMsgs = [];
+var replyTo = '';
+function setReply(c, who) {
+  replyTo = c ? c.id : '';
+  $('sReply').classList.toggle('hidden', !c);
+  if (c) { $('sReplyWho').textContent = 'Ответ: ' + who; $('sReplyText').textContent = c.text; $('sIn').focus(); }
+}
 function renderMsgs(list) {
   lastMsgs = list;
   var box = $('sMsgs'); box.textContent = '';
   var w = sheetWish;
   if (!list.length) box.appendChild(el('div', 'empty', w.mine ? 'Вопросов пока нет.' : 'Вопросов пока нет. Спросите первым — автор не узнает, кто спросил.'));
   var maxAt = 0;
+  var byId = {};
+  list.forEach(function (c) { byId[c.id] = c; });
+  function whoOf(c) { return c.mine ? (c.byOwner ? 'Вы · автор' : 'Вы') : (c.byOwner ? w.ownerName + ' · автор' : 'Кто-то из участников'); }
   list.forEach(function (c) {
     maxAt = Math.max(maxAt, c.at);
     var m = el('div', 'msg' + (c.mine ? ' own' : '') + (c.byOwner ? ' auth' : ''));
-    var who = c.mine ? (c.byOwner ? 'Вы · автор' : 'Вы') : (c.byOwner ? w.ownerName + ' · автор' : 'Кто-то из участников');
-    m.appendChild(el('div', 'who2', who + ' · ' + fmtTime(c.at) + (c.edited ? ' · изменено' : '')));
-    var bub = el('div', 'bub', c.text);
+    m.id = 'm-' + c.id;
+    m.appendChild(el('div', 'who2', whoOf(c) + ' · ' + fmtTime(c.at) + (c.edited ? ' · изменено' : '')));
+    var bub = el('div', 'bub');
+    if (c.replyTo) {
+      var orig = byId[c.replyTo];
+      var q = el('button', 'quote');
+      q.appendChild(el('b', null, orig ? whoOf(orig) : ''));
+      q.appendChild(el('span', null, orig ? orig.text : 'Сообщение удалено'));
+      if (orig) q.onclick = function () {
+        var t = $('m-' + orig.id); if (!t) return;
+        t.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        t.classList.remove('flash'); void t.offsetWidth; t.classList.add('flash');
+      };
+      bub.appendChild(q);
+    }
+    bub.appendChild(document.createTextNode(c.text));
     m.appendChild(bub);
+    if (!w.deleted) {
+      var rp = el('button', 'rm', 'ответить');
+      rp.onclick = function () { setReply(c, whoOf(c)); };
+      m.appendChild(rp);
+    }
     if (c.mine) {
       var ed = el('button', 'rm', 'изменить');
       ed.onclick = function () {
         var ta = el('textarea'); ta.value = c.text; ta.maxLength = 1000; ta.className = 'medit';
         var ok = el('button', 'b pri', 'Сохранить'), no = el('button', 'b', 'Отмена');
         var row = el('div', 'mrow'); row.appendChild(ok); row.appendChild(no);
-        bub.replaceWith(ta); ed.style.display = 'none'; rm.style.display = 'none';
+        bub.replaceWith(ta); ed.style.display = 'none'; rm.style.display = 'none'; if (rp) rp.style.display = 'none';
         m.appendChild(row); ta.focus();
         no.onclick = function () { renderMsgs(lastMsgs); };
         ok.onclick = function () {
@@ -535,6 +578,7 @@ function openSheet(w) {
   var closedW = !!w.deleted;
   $('sRow').style.display = closedW ? 'none' : '';
   $('sIn').value = '';
+  setReply(null);
   $('sIn').placeholder = w.mine ? 'Ответить…' : 'Задать вопрос…';
   $('sHint').textContent = closedW ? 'Автор удалил это желание' : (w.mine ? 'Ответ увидят все участники' : w.ownerName + ' не узнает, кто спросил');
   $('sMsgs').textContent = ''; $('sMsgs').appendChild(el('div', 'empty', 'Загружаю…'));
@@ -552,13 +596,14 @@ function closeSheet() {
 }
 
 $('sClose').onclick = closeSheet;
+$('sReplyX').onclick = function () { setReply(null); };
 $('sBack').onclick = closeSheet;
 document.addEventListener('keydown', function (e) { if (e.key === 'Escape') { if (!$('crop').classList.contains('hidden')) closeCrop(); else closeSheet(); } });
 $('sIn').oninput = function () { this.style.height = 'auto'; this.style.height = Math.min(120, this.scrollHeight) + 'px'; };
 $('sSend').onclick = function () {
   var t = $('sIn').value.trim();
   if (!t || !sheetWish) return;
-  call('addComment', [uid, sheetWish.id, t], $('sSend')).then(function (list) { $('sIn').value = ''; $('sIn').style.height = ''; renderMsgs(list); });
+  call('addComment', [uid, sheetWish.id, t, replyTo], $('sSend')).then(function (list) { $('sIn').value = ''; $('sIn').style.height = ''; setReply(null); renderMsgs(list); });
 };
 
 function editCard(w, draft) {
