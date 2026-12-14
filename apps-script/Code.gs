@@ -35,7 +35,8 @@ var ACTIONS = {
   addPhoto: addPhoto, removePhoto: removePhoto,
   reserve: reserve, unreserve: unreserve, setDone: setDone,
   listComments: listComments, addComment: addComment, deleteComment: deleteComment, editComment: editComment,
-  updateProfile: updateProfile, setAvatar: setAvatar, removeAvatar: removeAvatar,
+  updateProfile: updateProfile,
+  addDish: addDish, editDish: editDish, deleteDish: deleteDish, setDishPhoto: setDishPhoto, removeDishPhoto: removeDishPhoto, setAvatar: setAvatar, removeAvatar: removeAvatar,
   adminList: adminList, adminAdd: adminAdd, adminRename: adminRename, adminDelete: adminDelete
 };
 
@@ -192,7 +193,12 @@ function getState(uid) {
       w.cmtWait = w.mine && c.lastAuthor !== me.id; // автору: последний вопрос ещё без ответа
     }
   });
-  return { me: me, wishes: wishes, avatars: avatars, notifs: notifs_(me, wishes) };
+  var dishes = rows_(DISHES, D_HEAD).map(function (r) {
+    var o = String(r.v[1]);
+    return { id: String(r.v[0]), owner: o, ownerName: people[o] || 'бывший участник', title: String(r.v[2]),
+             note: String(r.v[3] || ''), link: String(r.v[4] || ''), photo: String(r.v[5] || ''), mine: o === me.id };
+  });
+  return { me: me, wishes: wishes, avatars: avatars, notifs: notifs_(me, wishes), dishes: dishes };
 }
 
 function addWish(uid, text, link, note, photos) {
@@ -369,6 +375,8 @@ function adminDelete(key, id) {
       if (String(ps[j].v[0]) === id) { trashPhotos_(ps[j].v[4] ? [String(ps[j].v[4])] : []); sheet_(PEOPLE, P_HEAD).deleteRow(ps[j].row); }
     }
     purgeComments_(function (c) { return String(c[2]) === id; });
+    var ds = sheet_(DISHES, D_HEAD), dr = rows_(DISHES, D_HEAD);
+    for (var d = dr.length - 1; d >= 0; d--) if (String(dr[d].v[1]) === id) { trashPhotos_(dr[d].v[5] ? [String(dr[d].v[5])] : []); ds.deleteRow(dr[d].row); }
     return adminList(key);
   });
 }
@@ -637,4 +645,76 @@ function notifs_(me, wishes) {
   });
   out.sort(function (a, b) { return b.at - a.at; });
   return out.slice(0, 40);
+}
+
+// ---------- новогодний стол ----------
+// Блюда видят все. Менять и удалять можно только свои.
+
+var DISHES = 'Блюда';
+var D_HEAD = ['id', 'кто', 'блюдо', 'комментарий', 'ссылка', 'фото', 'дата'];
+
+function myDish_(me, did) {
+  var ds = rows_(DISHES, D_HEAD);
+  for (var i = 0; i < ds.length; i++) {
+    if (String(ds[i].v[0]) === String(did)) {
+      if (String(ds[i].v[1]) !== me.id) throw new Error('Менять можно только свои блюда');
+      return ds[i];
+    }
+  }
+  return null;
+}
+
+function addDish(uid, title, note, link, photo) {
+  var me = person_(uid);
+  title = clean_(title, 200);
+  if (!title) throw new Error('Напишите, что за блюдо');
+  var fid = photo && photo.data ? savePhoto_(photo.data, photo.mime) : '';
+  return withLock_(function () {
+    sheet_(DISHES, D_HEAD).appendRow([newId_(), me.id, title, clean_(note, 500), cleanLink_(link), fid, new Date()]);
+    return getState(uid);
+  });
+}
+
+function editDish(uid, did, title, note, link) {
+  var me = person_(uid);
+  title = clean_(title, 200);
+  if (!title) throw new Error('Напишите, что за блюдо');
+  return withLock_(function () {
+    var d = myDish_(me, did);
+    if (!d) throw new Error('Блюдо не найдено — обновите страницу');
+    sheet_(DISHES, D_HEAD).getRange(d.row, 3, 1, 3).setValues([[title, clean_(note, 500), cleanLink_(link)]]);
+    return getState(uid);
+  });
+}
+
+function deleteDish(uid, did) {
+  var me = person_(uid);
+  return withLock_(function () {
+    var d = myDish_(me, did);
+    if (!d) return getState(uid); // уже удалено (повторное нажатие)
+    if (d.v[5]) trashPhotos_([String(d.v[5])]);
+    sheet_(DISHES, D_HEAD).deleteRow(d.row);
+    return getState(uid);
+  });
+}
+
+function setDishPhoto(uid, did, data, mime) {
+  var me = person_(uid);
+  if (!myDish_(me, did)) throw new Error('Блюдо не найдено — обновите страницу');
+  var fid = savePhoto_(data, mime);
+  return withLock_(function () {
+    var d = myDish_(me, did);
+    if (d.v[5]) trashPhotos_([String(d.v[5])]);
+    sheet_(DISHES, D_HEAD).getRange(d.row, 6).setValue(fid);
+    return getState(uid);
+  });
+}
+
+function removeDishPhoto(uid, did) {
+  var me = person_(uid);
+  return withLock_(function () {
+    var d = myDish_(me, did);
+    if (d && d.v[5]) { trashPhotos_([String(d.v[5])]); sheet_(DISHES, D_HEAD).getRange(d.row, 6).setValue(''); }
+    return getState(uid);
+  });
 }
