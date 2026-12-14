@@ -123,6 +123,29 @@
   #crop .zoom input { flex:1; margin:0; padding:0; accent-color:#fff; }
   #crop .hint { font-size:14px; opacity:.8; }
   #crop .row2 { display:flex; gap:10px; }
+  #title { padding-right:104px; }
+  #bellBtn { position:fixed; top:10px; right:62px; z-index:15; width:44px; height:44px; border-radius:50%; border:1px solid var(--line); background:var(--card); cursor:pointer; box-shadow:0 2px 8px rgba(0,0,0,.12); padding:0; color:var(--ink); display:flex; align-items:center; justify-content:center; }
+  #bellBtn.hidden { display:none; }
+  body.ny #bellBtn { background:#fffaf2; color:#2a2622; }
+  #bellCnt { position:absolute; top:-3px; right:-3px; min-width:20px; height:20px; padding:0 5px; box-sizing:border-box; border-radius:10px; background:#c8262e; color:#fff; font-size:12px; font-weight:700; display:flex; align-items:center; justify-content:center; border:2px solid var(--bg); }
+  #bellCnt.hidden { display:none; }
+  #notif { position:fixed; inset:0; z-index:24; }
+  #notif .backdrop { position:absolute; inset:0; background:rgba(8,15,22,.35); }
+  #notif .panel { position:absolute; top:62px; right:10px; width:min(350px, calc(100vw - 20px)); max-height:min(70vh, 560px); display:flex; flex-direction:column; background:#fffaf2; color:#2a2622; border-radius:14px; box-shadow:0 10px 30px rgba(0,0,0,.4); overflow:hidden; }
+  #notif .nhead { display:flex; align-items:center; justify-content:space-between; padding:10px 8px 10px 14px; }
+  #notif .nhead button { border:0; background:none; color:#c8262e; font:inherit; font-size:13px; font-weight:500; cursor:pointer; padding:8px 6px; }
+  #nList { overflow-y:auto; }
+  .nrow { display:flex; gap:10px; align-items:flex-start; width:100%; text-align:left; padding:12px 14px; border:0; border-top:1px solid #efe6d6; background:none; font:inherit; color:inherit; cursor:pointer; }
+  .nrow:hover { background:#f6efe3; }
+  .nrow .ic { width:34px; height:34px; border-radius:50%; display:flex; align-items:center; justify-content:center; flex-shrink:0; background:#fbe6e4; color:#c8262e; }
+  .nrow.ans .ic { background:#e3f1e8; color:#1f7a4a; }
+  .nrow.read .ic { background:#f1ece4; color:#8a8178; }
+  .nrow .tx { flex:1; min-width:0; }
+  .nrow .t1 { font-size:14px; font-weight:600; }
+  .nrow.read .t1 { font-weight:500; color:#5c534b; }
+  .nrow .t2 { font-size:13px; color:#5c534b; margin-top:2px; overflow:hidden; text-overflow:ellipsis; display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; }
+  .nrow .t3 { font-size:12px; color:#8a8178; margin-top:3px; }
+  .nrow .ud { width:8px; height:8px; border-radius:50%; background:#c8262e; flex-shrink:0; margin-top:6px; }
   .who { display:flex; flex-wrap:wrap; gap:8px; margin:12px 0; }
   .who button { font-size:17px; padding:12px 18px; }
   #themeBtn { position:fixed; top:10px; right:10px; z-index:15; width:44px; height:44px; border-radius:50%; border:1px solid var(--line); background:var(--card); font-size:22px; cursor:pointer; box-shadow:0 2px 8px rgba(0,0,0,.12); padding:0; }
@@ -157,6 +180,17 @@
 <canvas id="snow"></canvas>
 <div class="garland" aria-hidden="true"></div>
 <button id="themeBtn" title="Новогодняя тема">🎄</button>
+<button id="bellBtn" class="hidden" aria-label="Уведомления" aria-haspopup="dialog">
+  <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9"></path><path d="M13.7 21a2 2 0 0 1-3.4 0"></path></svg>
+  <span id="bellCnt" class="hidden"></span>
+</button>
+<div id="notif" class="hidden" role="dialog" aria-label="Уведомления">
+  <div class="backdrop" id="nBack"></div>
+  <div class="panel">
+    <div class="nhead"><b style="font-size:16px">Уведомления</b><button id="nReadAll">Прочитать все</button></div>
+    <div id="nList"></div>
+  </div>
+</div>
 <div class="wrap">
   <h1 id="title">🎁 Банк желаний</h1>
   <div class="sub" id="hello">Загрузка…</div>
@@ -340,6 +374,7 @@ function showLogin() {
   $('login').classList.remove('hidden');
   $('app').classList.add('hidden');
   $('meBtn').classList.add('hidden');
+  $('bellBtn').classList.add('hidden');
   call('listPeople', []).then(function (ps) {
     var who = $('who'); who.textContent = '';
     if (!ps.length) who.appendChild(el('span', 'sub', 'Пока никого нет — впишите своё имя ниже.'));
@@ -354,6 +389,7 @@ function showLogin() {
 
 function setState(s) {
   state = s;
+  renderBell();
   $('login').classList.add('hidden');
   $('app').classList.remove('hidden');
   $('hello').textContent = '';
@@ -481,7 +517,7 @@ function saveSeen() { try { localStorage.setItem(SEEN_KEY, JSON.stringify(seen))
 function isNew(w) {
   if (!w.cmt) return false;
   if (w.mine) return !!w.cmtWait;                       // автору: вопрос ждёт ответа
-  return !w.cmtLastMine && (w.cmtAt || 0) > (seen[w.id] || 0); // участнику: новый ответ
+  return !w.cmtLastMine && (w.cmtAt || 0) > Math.max(seen[w.id] || 0, readAll); // участнику: новый ответ
 }
 
 var CHAT_SVG = '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a8 8 0 0 1-11.5 7.2L4 21l1.8-5.5A8 8 0 1 1 21 12z"></path></svg>';
@@ -568,7 +604,7 @@ function renderMsgs(list) {
     box.appendChild(m);
   });
   box.scrollTop = box.scrollHeight;
-  if (maxAt) { seen[w.id] = Math.max(seen[w.id] || 0, maxAt); saveSeen(); }
+  if (maxAt) { seen[w.id] = Math.max(seen[w.id] || 0, maxAt); saveSeen(); renderBell(); }
 }
 
 function openSheet(w) {
@@ -596,9 +632,68 @@ function closeSheet() {
 }
 
 $('sClose').onclick = closeSheet;
+
+// ---------- уведомления (колокольчик) ----------
+var READALL_KEY = 'wishbank_readall';
+var readAll = 0; try { readAll = +localStorage.getItem(READALL_KEY) || 0; } catch (e) {}
+function isUnread(n) { return n.at > Math.max(readAll, seen[n.wid] || 0); }
+function fmtAgo(t) {
+  var m = Math.round((Date.now() - t) / 60000);
+  if (m < 1) return 'только что';
+  if (m < 60) return m + ' мин назад';
+  if (m < 24 * 60) return Math.round(m / 60) + ' ч назад';
+  if (m < 48 * 60) return 'вчера';
+  return fmtTime(t);
+}
+function renderBell() {
+  if (!state) return;
+  $('bellBtn').classList.remove('hidden');
+  var ns = state.notifs || [];
+  var n = ns.filter(isUnread).length;
+  $('bellCnt').textContent = n > 9 ? '9+' : String(n);
+  $('bellCnt').classList.toggle('hidden', !n);
+  $('bellBtn').setAttribute('aria-label', n ? 'Уведомления: ' + n + ' новых' : 'Уведомления');
+  if (!$('notif').classList.contains('hidden')) renderNotifs();
+}
+function renderNotifs() {
+  var box = $('nList'); box.textContent = '';
+  var ns = state.notifs || [];
+  $('nReadAll').style.display = ns.some(isUnread) ? '' : 'none';
+  if (!ns.length) { box.appendChild(el('div', 'empty', 'Пока ничего нет. Здесь появятся вопросы к вашим желаниям и ответы на ваши вопросы.')); return; }
+  ns.forEach(function (n) {
+    var un = isUnread(n);
+    var r = el('button', 'nrow' + (n.kind === 'answer' ? ' ans' : '') + (un ? '' : ' read'));
+    var ic = el('span', 'ic'); ic.innerHTML = CHAT_SVG; r.appendChild(ic);
+    var tx = el('div', 'tx');
+    var title = n.kind === 'question' ? 'Вопрос к «' + n.wish + '»'
+      : n.kind === 'answer' ? n.from + ' ответил(а) про «' + n.wish + '»'
+      : 'Ответ на ваше сообщение про «' + n.wish + '»';
+    tx.appendChild(el('div', 't1', title));
+    tx.appendChild(el('div', 't2', '«' + n.text + '»'));
+    tx.appendChild(el('div', 't3', fmtAgo(n.at)));
+    r.appendChild(tx);
+    if (un) r.appendChild(el('span', 'ud'));
+    r.onclick = function () {
+      var w = (state.wishes || []).filter(function (x) { return x.id === n.wid; })[0];
+      closeNotifs();
+      if (w) openSheet(w); else toast('Это желание больше недоступно');
+    };
+    box.appendChild(r);
+  });
+}
+function openNotifs() { renderNotifs(); $('notif').classList.remove('hidden'); }
+function closeNotifs() { $('notif').classList.add('hidden'); }
+$('bellBtn').onclick = function () { if ($('notif').classList.contains('hidden')) { openNotifs(); refresh(); } else closeNotifs(); };
+$('nBack').onclick = closeNotifs;
+$('nReadAll').onclick = function () {
+  var ns = state.notifs || [];
+  ns.forEach(function (n) { readAll = Math.max(readAll, n.at); });
+  try { localStorage.setItem(READALL_KEY, String(readAll)); } catch (e) {}
+  renderBell(); render();
+};
 $('sReplyX').onclick = function () { setReply(null); };
 $('sBack').onclick = closeSheet;
-document.addEventListener('keydown', function (e) { if (e.key === 'Escape') { if (!$('crop').classList.contains('hidden')) closeCrop(); else closeSheet(); } });
+document.addEventListener('keydown', function (e) { if (e.key === 'Escape') { if (!$('crop').classList.contains('hidden')) closeCrop(); else if (!$('notif').classList.contains('hidden')) closeNotifs(); else closeSheet(); } });
 $('sIn').oninput = function () { this.style.height = 'auto'; this.style.height = Math.min(120, this.scrollHeight) + 'px'; };
 $('sSend').onclick = function () {
   var t = $('sIn').value.trim();

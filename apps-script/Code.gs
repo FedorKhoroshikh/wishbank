@@ -192,7 +192,7 @@ function getState(uid) {
       w.cmtWait = w.mine && c.lastAuthor !== me.id; // автору: последний вопрос ещё без ответа
     }
   });
-  return { me: me, wishes: wishes, avatars: avatars };
+  return { me: me, wishes: wishes, avatars: avatars, notifs: notifs_(me, wishes) };
 }
 
 function addWish(uid, text, link, note, photos) {
@@ -609,4 +609,32 @@ function removeAvatar(uid) {
     }
     return getState(uid);
   });
+}
+
+// ---------- уведомления (колокольчик) ----------
+// Для участника: вопросы к его желаниям, ответы автора в обсуждениях, где он писал,
+// и ответы на его сообщения. Кто задал вопрос — не раскрывается.
+function notifs_(me, wishes) {
+  var byWish = {};
+  wishes.forEach(function (w) { byWish[w.id] = w; });
+  var rows = rows_(COMMENTS, C_HEAD).map(function (r) {
+    return { id: String(r.v[0]), wid: String(r.v[1]), who: String(r.v[2]), text: String(r.v[3]),
+             at: new Date(r.v[4]).getTime() || 0, replyTo: String(r.v[6] || '') };
+  });
+  var mineIds = {}, wroteIn = {};
+  rows.forEach(function (c) { if (c.who === me.id) { mineIds[c.id] = true; wroteIn[c.wid] = true; } });
+  var out = [];
+  rows.forEach(function (c) {
+    var w = byWish[c.wid];
+    if (!w || c.who === me.id) return;
+    var fromOwner = c.who === w.owner;
+    var kind = '';
+    if (w.mine) kind = 'question';
+    else if (fromOwner && (wroteIn[c.wid] || mineIds[c.replyTo])) kind = 'answer';
+    else if (mineIds[c.replyTo]) kind = 'reply';
+    if (!kind) return;
+    out.push({ id: c.id, wid: c.wid, wish: w.text, kind: kind, from: fromOwner ? w.ownerName : '', text: c.text.slice(0, 140), at: c.at });
+  });
+  out.sort(function (a, b) { return b.at - a.at; });
+  return out.slice(0, 40);
 }
