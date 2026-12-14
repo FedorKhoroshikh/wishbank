@@ -36,7 +36,8 @@ var ACTIONS = {
   reserve: reserve, unreserve: unreserve, setDone: setDone,
   listComments: listComments, addComment: addComment, deleteComment: deleteComment, editComment: editComment,
   updateProfile: updateProfile,
-  addDish: addDish, editDish: editDish, deleteDish: deleteDish, setDishPhoto: setDishPhoto, removeDishPhoto: removeDishPhoto, setAvatar: setAvatar, removeAvatar: removeAvatar,
+  addDish: addDish, listDishComments: listDishComments, addDishComment: addDishComment,
+  editDishComment: editDishComment, deleteDishComment: deleteDishComment, editDish: editDish, deleteDish: deleteDish, setDishPhoto: setDishPhoto, removeDishPhoto: removeDishPhoto, setAvatar: setAvatar, removeAvatar: removeAvatar,
   adminList: adminList, adminAdd: adminAdd, adminRename: adminRename, adminDelete: adminDelete
 };
 
@@ -84,9 +85,12 @@ function clean_(s, max) {
   return String(s == null ? '' : s).trim().slice(0, max);
 }
 
-function cleanLink_(s) {
-  s = clean_(s, 500);
-  return /^https?:\/\//i.test(s) ? s : '';
+// Достаёт из текста все ссылки, даже склеенные без пробела («https://a…https://b…»).
+var URL_RE = /https?:\/\/.+?(?=https?:\/\/|[\s,;]|$)/gi;
+function cleanLinks_(s) {
+  var found = String(s == null ? '' : s).slice(0, 3000).match(URL_RE) || [];
+  return found.map(function (u) { return u.replace(/[).,!?»"']+$/, '').slice(0, 500); })
+    .filter(function (u) { return u.length > 10; }).slice(0, 5).join('\n');
 }
 
 function withLock_(fn) {
@@ -193,12 +197,16 @@ function getState(uid) {
       w.cmtWait = w.mine && c.lastAuthor !== me.id; // автору: последний вопрос ещё без ответа
     }
   });
+  var dstat = dishCommentStats_();
   var dishes = rows_(DISHES, D_HEAD).map(function (r) {
     var o = String(r.v[1]);
-    return { id: String(r.v[0]), owner: o, ownerName: people[o] || 'бывший участник', title: String(r.v[2]),
-             note: String(r.v[3] || ''), link: String(r.v[4] || ''), photo: String(r.v[5] || ''), mine: o === me.id };
+    var id = String(r.v[0]), c = dstat[id];
+    return { id: id, owner: o, ownerName: people[o] || 'бывший участник', title: String(r.v[2]),
+             note: String(r.v[3] || ''), link: String(r.v[4] || ''), photo: String(r.v[5] || ''), mine: o === me.id,
+             cmt: c ? c.n : 0, cmtAt: c ? c.lastAt : 0, cmtLastMine: c ? c.lastAuthor === me.id : false };
   });
-  return { me: me, wishes: wishes, avatars: avatars, notifs: notifs_(me, wishes), dishes: dishes };
+  return { me: me, wishes: wishes, avatars: avatars, dishes: dishes,
+           notifs: notifs_(me, wishes).concat(dishNotifs_(me, dishes, people)).sort(function (a, b) { return b.at - a.at; }).slice(0, 50) };
 }
 
 function addWish(uid, text, link, note, photos) {
@@ -210,7 +218,7 @@ function addWish(uid, text, link, note, photos) {
   var ids = photos.map(function (p) { return savePhoto_(p.data, p.mime); });
   return withLock_(function () {
     headerPhotos_();
-    sheet_(WISHES, W_HEAD).appendRow([newId_(), me.id, text, cleanLink_(link), clean_(note, 500), '', false, new Date(), ids.join(',')]);
+    sheet_(WISHES, W_HEAD).appendRow([newId_(), me.id, text, cleanLinks_(link), clean_(note, 500), '', false, new Date(), ids.join(',')]);
     return getState(uid);
   });
 }
@@ -222,7 +230,7 @@ function editWish(uid, wid, text, link, note) {
   return withLock_(function () {
     var w = wish_(wid);
     if (String(w.v[1]) !== me.id) throw new Error('Менять можно только свои желания');
-    sheet_(WISHES, W_HEAD).getRange(w.row, 3, 1, 3).setValues([[text, cleanLink_(link), clean_(note, 500)]]);
+    sheet_(WISHES, W_HEAD).getRange(w.row, 3, 1, 3).setValues([[text, cleanLinks_(link), clean_(note, 500)]]);
     return getState(uid);
   });
 }
@@ -376,7 +384,9 @@ function adminDelete(key, id) {
     }
     purgeComments_(function (c) { return String(c[2]) === id; });
     var ds = sheet_(DISHES, D_HEAD), dr = rows_(DISHES, D_HEAD);
-    for (var d = dr.length - 1; d >= 0; d--) if (String(dr[d].v[1]) === id) { trashPhotos_(dr[d].v[5] ? [String(dr[d].v[5])] : []); ds.deleteRow(dr[d].row); }
+    var goneDishes = {};
+    for (var d = dr.length - 1; d >= 0; d--) if (String(dr[d].v[1]) === id) { goneDishes[String(dr[d].v[0])] = true; trashPhotos_(dr[d].v[5] ? [String(dr[d].v[5])] : []); ds.deleteRow(dr[d].row); }
+    purgeDishComments_(function (c) { return goneDishes[String(c[1])] || String(c[2]) === id; });
     return adminList(key);
   });
 }
@@ -670,7 +680,7 @@ function addDish(uid, title, note, link, photo) {
   if (!title) throw new Error('Напишите, что за блюдо');
   var fid = photo && photo.data ? savePhoto_(photo.data, photo.mime) : '';
   return withLock_(function () {
-    sheet_(DISHES, D_HEAD).appendRow([newId_(), me.id, title, clean_(note, 500), cleanLink_(link), fid, new Date()]);
+    sheet_(DISHES, D_HEAD).appendRow([newId_(), me.id, title, clean_(note, 500), cleanLinks_(link), fid, new Date()]);
     return getState(uid);
   });
 }
@@ -682,7 +692,7 @@ function editDish(uid, did, title, note, link) {
   return withLock_(function () {
     var d = myDish_(me, did);
     if (!d) throw new Error('Блюдо не найдено — обновите страницу');
-    sheet_(DISHES, D_HEAD).getRange(d.row, 3, 1, 3).setValues([[title, clean_(note, 500), cleanLink_(link)]]);
+    sheet_(DISHES, D_HEAD).getRange(d.row, 3, 1, 3).setValues([[title, clean_(note, 500), cleanLinks_(link)]]);
     return getState(uid);
   });
 }
@@ -694,6 +704,7 @@ function deleteDish(uid, did) {
     if (!d) return getState(uid); // уже удалено (повторное нажатие)
     if (d.v[5]) trashPhotos_([String(d.v[5])]);
     sheet_(DISHES, D_HEAD).deleteRow(d.row);
+    purgeDishComments_(function (c) { return String(c[1]) === String(did); });
     return getState(uid);
   });
 }
@@ -717,4 +728,114 @@ function removeDishPhoto(uid, did) {
     if (d && d.v[5]) { trashPhotos_([String(d.v[5])]); sheet_(DISHES, D_HEAD).getRange(d.row, 6).setValue(''); }
     return getState(uid);
   });
+}
+
+// ---------- обсуждение блюд (не анонимное) ----------
+
+var DCOMMENTS = 'Обсуждение блюд';
+var DC_HEAD = ['id', 'блюдо', 'кто', 'текст', 'дата', 'изменено', 'ответ на'];
+
+function dishCommentStats_() {
+  var out = {};
+  rows_(DCOMMENTS, DC_HEAD).forEach(function (r) {
+    var did = String(r.v[1]), at = new Date(r.v[4]).getTime() || 0;
+    var o = out[did] = out[did] || { n: 0, lastAt: 0, lastAuthor: '' };
+    o.n++;
+    if (at >= o.lastAt) { o.lastAt = at; o.lastAuthor = String(r.v[2]); }
+  });
+  return out;
+}
+
+function purgeDishComments_(match) {
+  var s = sheet_(DCOMMENTS, DC_HEAD), cs = rows_(DCOMMENTS, DC_HEAD);
+  for (var i = cs.length - 1; i >= 0; i--) if (match(cs[i].v)) s.deleteRow(cs[i].row);
+}
+
+function dishById_(did) {
+  var ds = rows_(DISHES, D_HEAD);
+  for (var i = 0; i < ds.length; i++) if (String(ds[i].v[0]) === String(did)) return ds[i];
+  throw new Error('Блюдо не найдено — обновите страницу');
+}
+
+function listDishComments(uid, did) {
+  var me = person_(uid);
+  var owner = String(dishById_(did).v[1]);
+  var names = {};
+  rows_(PEOPLE, P_HEAD).forEach(function (r) { names[String(r.v[0])] = String(r.v[1]); });
+  return rows_(DCOMMENTS, DC_HEAD).filter(function (r) { return String(r.v[1]) === String(did); })
+    .map(function (r) {
+      var who = String(r.v[2]);
+      return { id: String(r.v[0]), text: String(r.v[3]), at: new Date(r.v[4]).getTime() || 0, edited: !!r.v[5],
+               replyTo: String(r.v[6] || ''), mine: who === me.id, byOwner: who === owner,
+               who: who, name: names[who] || 'бывший участник' };
+    })
+    .sort(function (a, b) { return a.at - b.at; });
+}
+
+function addDishComment(uid, did, text, replyTo) {
+  var me = person_(uid);
+  text = clean_(text, 1000);
+  if (!text) throw new Error('Напишите сообщение');
+  return withLock_(function () {
+    dishById_(did);
+    replyTo = String(replyTo || '');
+    if (replyTo && !rows_(DCOMMENTS, DC_HEAD).some(function (r) { return String(r.v[0]) === replyTo && String(r.v[1]) === String(did); })) replyTo = '';
+    sheet_(DCOMMENTS, DC_HEAD).appendRow([newId_(), String(did), me.id, text, new Date(), '', replyTo]);
+    return listDishComments(uid, did);
+  });
+}
+
+function myDishComment_(me, cid) {
+  var cs = rows_(DCOMMENTS, DC_HEAD);
+  for (var i = 0; i < cs.length; i++) {
+    if (String(cs[i].v[0]) === String(cid)) {
+      if (String(cs[i].v[2]) !== me.id) throw new Error('Можно менять только свои сообщения');
+      return cs[i];
+    }
+  }
+  throw new Error('Сообщение не найдено');
+}
+
+function editDishComment(uid, cid, text) {
+  var me = person_(uid);
+  text = clean_(text, 1000);
+  if (!text) throw new Error('Пустое сообщение');
+  return withLock_(function () {
+    var c = myDishComment_(me, cid);
+    var s = sheet_(DCOMMENTS, DC_HEAD);
+    s.getRange(c.row, 4).setValue(text);
+    s.getRange(c.row, 6).setValue(new Date());
+    return listDishComments(uid, String(c.v[1]));
+  });
+}
+
+function deleteDishComment(uid, cid) {
+  var me = person_(uid);
+  return withLock_(function () {
+    var c = myDishComment_(me, cid);
+    sheet_(DCOMMENTS, DC_HEAD).deleteRow(c.row);
+    return listDishComments(uid, String(c.v[1]));
+  });
+}
+
+// Уведомления по блюдам: автору — все сообщения к его блюду; остальным — новые сообщения
+// в обсуждениях, где они писали, и ответы на их сообщения.
+function dishNotifs_(me, dishes, names) {
+  var byDish = {};
+  dishes.forEach(function (d) { byDish[d.id] = d; });
+  var rows = rows_(DCOMMENTS, DC_HEAD).map(function (r) {
+    return { id: String(r.v[0]), did: String(r.v[1]), who: String(r.v[2]), text: String(r.v[3]),
+             at: new Date(r.v[4]).getTime() || 0, replyTo: String(r.v[6] || '') };
+  });
+  var mineIds = {}, wroteIn = {};
+  rows.forEach(function (c) { if (c.who === me.id) { mineIds[c.id] = true; wroteIn[c.did] = true; } });
+  var out = [];
+  rows.forEach(function (c) {
+    var d = byDish[c.did];
+    if (!d || c.who === me.id) return;
+    if (!(d.mine || wroteIn[c.did] || mineIds[c.replyTo])) return;
+    out.push({ id: c.id, wid: c.did, dish: true, wish: d.title, kind: d.mine ? 'dishmine' : 'dish',
+               from: names[c.who] || 'Кто-то', text: c.text.slice(0, 140), at: c.at });
+  });
+  return out;
 }

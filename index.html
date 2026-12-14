@@ -174,6 +174,14 @@
   .dform input, .dform textarea { margin:4px 0 10px; }
   .dphoto { display:flex; gap:10px; align-items:center; flex-wrap:wrap; margin:4px 0 12px; }
   .dphoto img { width:64px; height:64px; border-radius:10px; object-fit:cover; }
+  .links { display:flex; flex-direction:column; align-items:flex-start; gap:2px; margin-top:4px; }
+  .links a, a.lk { display:inline-flex; align-items:center; gap:5px; min-height:30px; font-size:14px; color:var(--acc); text-decoration:none; word-break:break-all; }
+  .note a, .dnote a, .bub a { color:inherit; text-decoration:underline; word-break:break-all; }
+  .lhint { font-size:12px; color:var(--mute); margin:-6px 0 10px; display:flex; flex-direction:column; align-items:flex-start; gap:4px; }
+  .lhint .ok { color:#1f7a4a; font-weight:600; }
+  .lhint .chip { display:inline-flex; align-items:center; gap:5px; font-size:12px; color:#9d1c23; background:#fbe6e4; border-radius:8px; padding:4px 8px; max-width:100%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  body.ny #tab-add .lhint, body.ny #tab-add .lhint .ok { color:#cfe0ee; }
+  .msg .who2 .ava { vertical-align:middle; margin-right:5px; }
   .who { display:flex; flex-wrap:wrap; gap:8px; margin:12px 0; }
   .who button { font-size:17px; padding:12px 18px; }
   #themeBtn { position:fixed; top:10px; right:10px; z-index:15; width:44px; height:44px; border-radius:50%; border:1px solid var(--line); background:var(--card); font-size:22px; cursor:pointer; box-shadow:0 2px 8px rgba(0,0,0,.12); padding:0; }
@@ -262,7 +270,7 @@
           <label>Комментарий (необязательно)</label>
           <textarea id="dNote" maxlength="500" placeholder="Сколько порций, к какому часу…"></textarea>
           <label>Ссылка на рецепт (необязательно)</label>
-          <input id="dLink" maxlength="500" placeholder="https://…">
+          <textarea id="dLink" maxlength="3000" placeholder="https://…" style="min-height:0"></textarea>
           <label>Фото (необязательно)</label>
           <div class="dphoto"><span id="dPrev"></span><label class="b">📷 Выбрать фото<input id="dPhotoIn" type="file" accept="image/*" hidden></label><button class="b hidden" id="dPhotoRm">Убрать</button></div>
           <button class="b pri" id="dAdd" style="width:100%;height:48px;font-size:16px">Добавить на стол</button>
@@ -274,8 +282,8 @@
     <div id="tab-add" class="hidden">
       <label>Желание *</label>
       <input id="wText" maxlength="300" placeholder="Что бы вы хотели?">
-      <label>Ссылка (необязательно)</label>
-      <input id="wLink" maxlength="500" placeholder="https://…">
+      <label>Ссылки (необязательно)</label>
+      <textarea id="wLink" maxlength="3000" placeholder="https://…" style="min-height:0"></textarea>
       <label>Комментарий (необязательно)</label>
       <textarea id="wNote" maxlength="500" placeholder="Размер, цвет, подробности…"></textarea>
       <label>Фото (необязательно, до 4 штук)</label><br>
@@ -365,7 +373,7 @@ function toast(msg) { var t = $('toast'); t.textContent = msg; t.style.display =
 
 // Пока выполняется действие (взять, удалить, сохранить…), остальные кнопки не работают:
 // повторные и случайные нажатия игнорируются, сверху бежит полоска загрузки.
-var READS = { getState: 1, listPeople: 1, listComments: 1 };
+var READS = { getState: 1, listPeople: 1, listComments: 1, listDishComments: 1 };
 var busy = 0, gen = 0;
 function setBusy(on, btn) {
   busy += on ? 1 : -1;
@@ -507,16 +515,62 @@ function photoRow(ids, onRemove) {
   return row;
 }
 
+// ---------- ссылки ----------
+var URL_RE = /https?:\/\/.+?(?=https?:\/\/|[\s,;]|$)/gi;
+var LINK_SVG = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 13a5 5 0 0 0 7.5.5l3-3a5 5 0 0 0-7-7l-1.7 1.7"></path><path d="M14 11a5 5 0 0 0-7.5-.5l-3 3a5 5 0 0 0 7 7l1.7-1.7"></path></svg>';
+function parseLinks(s) {
+  return (String(s || '').match(URL_RE) || []).map(function (u) { return u.replace(/[).,!?»"']+$/, ''); })
+    .filter(function (u) { return u.length > 10; });
+}
+function shortUrl(u) { var s = u.replace(/^https?:\/\/(www\.)?/i, ''); return s.length > 38 ? s.slice(0, 36) + '…' : s; }
+function linkList(s) {
+  var ls = parseLinks(s); if (!ls.length) return null;
+  var box = el('div', 'links');
+  ls.forEach(function (u) {
+    var a = el('a'); a.href = u; a.target = '_blank'; a.rel = 'noopener';
+    a.innerHTML = LINK_SVG; a.appendChild(document.createTextNode(shortUrl(u) + ' ↗'));
+    box.appendChild(a);
+  });
+  return box;
+}
+// Текст с кликабельными ссылками внутри.
+function linkify(parent, text) {
+  var re = /https?:\/\/[^\s,;]+/gi, last = 0, m;
+  text = String(text || '');
+  while ((m = re.exec(text))) {
+    var u = m[0].replace(/[).,!?»"']+$/, '');
+    parent.appendChild(document.createTextNode(text.slice(last, m.index)));
+    var a = el('a', null, shortUrl(u)); a.href = u; a.target = '_blank'; a.rel = 'noopener';
+    parent.appendChild(a);
+    last = m.index + u.length;
+  }
+  parent.appendChild(document.createTextNode(text.slice(last)));
+  return parent;
+}
+// Подсказка под полем ссылок: сколько ссылок нашлось.
+function attachLinkHint(ta) {
+  if (!ta || !ta.parentNode) return null;
+  var hint = el('div', 'lhint');
+  function upd() {
+    hint.textContent = '';
+    var ls = parseLinks(ta.value);
+    if (!ls.length) { hint.appendChild(el('span', null, 'Можно несколько — каждую с новой строки')); return; }
+    hint.appendChild(el('span', 'ok', '✓ ' + plural(ls.length, 'ссылка', 'ссылки', 'ссылок')));
+    ls.slice(0, 5).forEach(function (u) { var c = el('span', 'chip'); c.innerHTML = LINK_SVG; c.appendChild(document.createTextNode(shortUrl(u))); hint.appendChild(c); });
+  }
+  ta.addEventListener('input', upd); ta.rows = 2; upd();
+  ta.parentNode.insertBefore(hint, ta.nextSibling);
+  ta._hint = upd;
+  return hint;
+}
+
 function wishCard(w) {
   var card = el('div', 'card');
   var body = el('div', 'body');
   body.appendChild(el('div', 'text', w.text));
-  if (w.note) body.appendChild(el('div', 'note', w.note));
+  if (w.note) body.appendChild(linkify(el('div', 'note'), w.note));
   if (w.photos && w.photos.length) body.appendChild(photoRow(w.photos));
-  if (w.link && /^https?:\/\//i.test(w.link)) {
-    var a = el('a', null, w.link); a.href = w.link; a.target = '_blank'; a.rel = 'noopener';
-    body.appendChild(a);
-  }
+  var wl = linkList(w.link); if (wl) body.appendChild(wl);
   var btns = el('div', 'btns');
 
   if (w.mine) {
@@ -589,7 +643,22 @@ function chatBtn(w) {
   return b;
 }
 
-var sheetWish = null;
+function dishChatBtn(d) {
+  var nw = d.cmt && !d.cmtLastMine && (d.cmtAt || 0) > Math.max(seen['d:' + d.id] || 0, readAll);
+  var b = el('button', 'chat' + (d.cmt ? ' has' : '') + (nw ? ' new' : ''));
+  b.style.margin = '0';
+  b.innerHTML = CHAT_SVG;
+  if (d.cmt) b.appendChild(document.createTextNode(String(d.cmt)));
+  if (nw) b.appendChild(el('span', 'dot'));
+  b.setAttribute('aria-label', d.cmt ? 'Обсуждение: ' + d.cmt + (nw ? ', есть новое' : '') : 'Написать про блюдо');
+  b.title = b.getAttribute('aria-label');
+  b.onclick = function () { openDishSheet(d); };
+  return b;
+}
+
+var sheetWish = null, sheetKind = 'wish';
+function sheetKey() { return sheetKind === 'dish' ? 'd:' + sheetWish.id : sheetWish.id; }
+function api(n) { return sheetKind === 'dish' ? n.replace('Comment', 'DishComment').replace('listComments', 'listDishComments') : n; }
 function fmtTime(t) {
   if (!t) return '';
   var d = new Date(t), now = new Date();
@@ -609,16 +678,23 @@ function renderMsgs(list) {
   lastMsgs = list;
   var box = $('sMsgs'); box.textContent = '';
   var w = sheetWish;
-  if (!list.length) box.appendChild(el('div', 'empty', w.mine ? 'Вопросов пока нет.' : 'Вопросов пока нет. Спросите первым — автор не узнает, кто спросил.'));
+  var dish = sheetKind === 'dish';
+  if (!list.length) box.appendChild(el('div', 'empty', dish ? 'Пока никто не писал. Напишите пожелания или вопрос.' : w.mine ? 'Вопросов пока нет.' : 'Вопросов пока нет. Спросите первым — автор не узнает, кто спросил.'));
   var maxAt = 0;
   var byId = {};
   list.forEach(function (c) { byId[c.id] = c; });
-  function whoOf(c) { return c.mine ? (c.byOwner ? 'Вы · автор' : 'Вы') : (c.byOwner ? w.ownerName + ' · автор' : 'Кто-то из участников'); }
+  function whoOf(c) {
+    if (dish) return c.mine ? 'Вы' : c.name + (c.byOwner ? ' · автор блюда' : '');
+    return c.mine ? (c.byOwner ? 'Вы · автор' : 'Вы') : (c.byOwner ? w.ownerName + ' · автор' : 'Кто-то из участников');
+  }
   list.forEach(function (c) {
     maxAt = Math.max(maxAt, c.at);
     var m = el('div', 'msg' + (c.mine ? ' own' : '') + (c.byOwner ? ' auth' : ''));
     m.id = 'm-' + c.id;
-    m.appendChild(el('div', 'who2', whoOf(c) + ' · ' + fmtTime(c.at) + (c.edited ? ' · изменено' : '')));
+    var wl2 = el('div', 'who2');
+    if (dish && !c.mine) wl2.appendChild(avaFor(c.who, c.name, 20));
+    wl2.appendChild(document.createTextNode(whoOf(c) + ' · ' + fmtTime(c.at) + (c.edited ? ' · изменено' : '')));
+    m.appendChild(wl2);
     var bub = el('div', 'bub');
     if (c.replyTo) {
       var orig = byId[c.replyTo];
@@ -632,7 +708,7 @@ function renderMsgs(list) {
       };
       bub.appendChild(q);
     }
-    bub.appendChild(document.createTextNode(c.text));
+    linkify(bub, c.text);
     m.appendChild(bub);
     if (!w.deleted) {
       var rp = el('button', 'rm', 'ответить');
@@ -650,21 +726,36 @@ function renderMsgs(list) {
         no.onclick = function () { renderMsgs(lastMsgs); };
         ok.onclick = function () {
           var t = ta.value.trim(); if (!t) return toast('Пустое сообщение');
-          call('editComment', [uid, c.id, t], ok).then(renderMsgs);
+          call(api('editComment'), [uid, c.id, t], ok).then(renderMsgs);
         };
       };
       var rm = el('button', 'rm', 'удалить');
-      rm.onclick = function () { if (confirm('Удалить это сообщение?')) call('deleteComment', [uid, c.id], rm).then(renderMsgs); };
+      rm.onclick = function () { if (confirm('Удалить это сообщение?')) call(api('deleteComment'), [uid, c.id], rm).then(renderMsgs); };
       m.appendChild(ed); m.appendChild(rm);
     }
     box.appendChild(m);
   });
   box.scrollTop = box.scrollHeight;
-  if (maxAt) { seen[w.id] = Math.max(seen[w.id] || 0, maxAt); saveSeen(); renderBell(); }
+  if (maxAt) { var sk = sheetKey(); seen[sk] = Math.max(seen[sk] || 0, maxAt); saveSeen(); renderBell(); }
+}
+
+function openDishSheet(d) {
+  sheetWish = d; sheetKind = 'dish';
+  $('sOwner').textContent = d.mine ? 'Ваше блюдо' : 'Блюдо: ' + d.ownerName;
+  $('sTitle').textContent = d.title;
+  $('sRow').style.display = '';
+  $('sIn').value = '';
+  setReply(null);
+  $('sIn').placeholder = 'Написать…';
+  $('sHint').textContent = 'Сообщения видят все участники';
+  $('sMsgs').textContent = ''; $('sMsgs').appendChild(el('div', 'empty', 'Загружаю…'));
+  $('sheet').classList.remove('hidden');
+  document.body.style.overflow = 'hidden';
+  call('listDishComments', [uid, d.id]).then(renderMsgs, function () { closeSheet(); });
 }
 
 function openSheet(w) {
-  sheetWish = w;
+  sheetWish = w; sheetKind = 'wish';
   $('sOwner').textContent = w.mine ? 'Ваше желание' : 'Желание: ' + w.ownerName;
   $('sTitle').textContent = w.text;
   var closedW = !!w.deleted;
@@ -692,7 +783,7 @@ $('sClose').onclick = closeSheet;
 // ---------- уведомления (колокольчик) ----------
 var READALL_KEY = 'wishbank_readall';
 var readAll = 0; try { readAll = +localStorage.getItem(READALL_KEY) || 0; } catch (e) {}
-function isUnread(n) { return n.at > Math.max(readAll, seen[n.wid] || 0); }
+function isUnread(n) { return n.at > Math.max(readAll, seen[(n.dish ? 'd:' : '') + n.wid] || 0); }
 function fmtAgo(t) {
   var m = Math.round((Date.now() - t) / 60000);
   if (m < 1) return 'только что';
@@ -718,10 +809,12 @@ function renderNotifs() {
   if (!ns.length) { box.appendChild(el('div', 'empty', 'Пока ничего нет. Здесь появятся вопросы к вашим желаниям и ответы на ваши вопросы.')); return; }
   ns.forEach(function (n) {
     var un = isUnread(n);
-    var r = el('button', 'nrow' + (n.kind === 'answer' ? ' ans' : '') + (un ? '' : ' read'));
+    var r = el('button', 'nrow' + (n.kind === 'answer' || n.dish ? ' ans' : '') + (un ? '' : ' read'));
     var ic = el('span', 'ic'); ic.innerHTML = CHAT_SVG; r.appendChild(ic);
     var tx = el('div', 'tx');
-    var title = n.kind === 'question' ? 'Вопрос к «' + n.wish + '»'
+    var title = n.kind === 'dishmine' ? n.from + ' написал(а) про ваше блюдо «' + n.wish + '»'
+      : n.kind === 'dish' ? n.from + ' — в обсуждении «' + n.wish + '»'
+      : n.kind === 'question' ? 'Вопрос к «' + n.wish + '»'
       : n.kind === 'answer' ? n.from + ' ответил(а) про «' + n.wish + '»'
       : 'Ответ на ваше сообщение про «' + n.wish + '»';
     tx.appendChild(el('div', 't1', title));
@@ -730,8 +823,13 @@ function renderNotifs() {
     r.appendChild(tx);
     if (un) r.appendChild(el('span', 'ud'));
     r.onclick = function () {
-      var w = (state.wishes || []).filter(function (x) { return x.id === n.wid; })[0];
       closeNotifs();
+      if (n.dish) {
+        var d = (state.dishes || []).filter(function (x) { return x.id === n.wid; })[0];
+        if (d) openDishSheet(d); else toast('Это блюдо больше недоступно');
+        return;
+      }
+      var w = (state.wishes || []).filter(function (x) { return x.id === n.wid; })[0];
       if (w) openSheet(w); else toast('Это желание больше недоступно');
     };
     box.appendChild(r);
@@ -754,7 +852,7 @@ $('sIn').oninput = function () { this.style.height = 'auto'; this.style.height =
 $('sSend').onclick = function () {
   var t = $('sIn').value.trim();
   if (!t || !sheetWish) return;
-  call('addComment', [uid, sheetWish.id, t, replyTo], $('sSend')).then(function (list) { $('sIn').value = ''; $('sIn').style.height = ''; setReply(null); renderMsgs(list); });
+  call(api('addComment'), [uid, sheetWish.id, t, replyTo], $('sSend')).then(function (list) { $('sIn').value = ''; $('sIn').style.height = ''; setReply(null); renderMsgs(list); });
 };
 
 function editCard(w, draft) {
@@ -766,7 +864,8 @@ function editCard(w, draft) {
     var i = el(tag); i.value = val; i.maxLength = max; body.appendChild(i); return i;
   }
   var t = field('Желание *', 'input', draft.text, 300);
-  var l = field('Ссылка', 'input', draft.link, 500);
+  var l = field('Ссылки', 'textarea', draft.link, 3000); l.style.minHeight = '0';
+  setTimeout(function () { attachLinkHint(l); }, 0);
   var n = field('Комментарий', 'textarea', draft.note, 500);
 
   // Фото меняются сразу, текст — по кнопке «Сохранить».
@@ -890,7 +989,7 @@ $('addBtn').onclick = function () {
   var photos = newPhotos.map(function (p) { return { data: p.data, mime: p.mime }; });
   call('addWish', [uid, t, $('wLink').value, $('wNote').value, photos], btn).then(function (s) {
     btn.textContent = 'Добавить в банк';
-    $('wText').value = ''; $('wLink').value = ''; $('wNote').value = '';
+    $('wText').value = ''; $('wLink').value = ''; $('wNote').value = ''; $('wLink')._hint();
     newPhotos = []; showNewPhotos();
     tab = 'all'; setState(s); toast('Добавлено!');
   }, function () { btn.textContent = 'Добавить в банк'; });
@@ -923,17 +1022,15 @@ function dishRow(d) {
   var r = el('div', 'drow');
   var t = el('div', 'dt');
   t.appendChild(el('div', 'dtitle', d.title));
-  if (d.note) t.appendChild(el('div', 'dnote', d.note));
-  if (d.link && /^https?:\/\//i.test(d.link)) {
-    var a = el('a', null, d.link.replace(/^https?:\/\/(www\.)?/i, '').slice(0, 40) + ' ↗'); a.href = d.link; a.target = '_blank'; a.rel = 'noopener';
-    t.appendChild(a);
-  }
+  if (d.note) t.appendChild(linkify(el('div', 'dnote'), d.note));
+  var dl = linkList(d.link); if (dl) t.appendChild(dl);
   r.appendChild(t);
   if (d.photo) {
     var im = el('img', 'dimg'); im.src = thumb(d.photo, 200); im.alt = 'фото блюда'; im.loading = 'lazy';
     im.onclick = function () { openPhoto(d.photo); };
     r.appendChild(im);
   }
+  r.appendChild(dishChatBtn(d));
   if (d.mine) {
     var e = el('button', 'dedit'); e.innerHTML = PEN_SVG; e.setAttribute('aria-label', 'Изменить блюдо'); e.title = 'Изменить';
     e.onclick = function () { editingDish = d.id; dishDraft = { title: d.title, note: d.note, link: d.link }; renderTable(); };
@@ -952,7 +1049,8 @@ function dishEdit(d) {
   }
   var t = field('Блюдо *', 'input', 'title', 200);
   field('Комментарий', 'textarea', 'note', 500);
-  field('Ссылка на рецепт', 'input', 'link', 500);
+  var dlk = field('Ссылки на рецепт', 'textarea', 'link', 3000); dlk.style.minHeight = '0';
+  setTimeout(function () { attachLinkHint(dlk); }, 0);
   f.appendChild(el('label', null, 'Фото'));
   var ph = el('div', 'dphoto');
   if (d.photo) { var im = el('img'); im.src = thumb(d.photo, 200); im.alt = ''; ph.appendChild(im); }
@@ -1030,6 +1128,7 @@ function showDishPhoto() {
   if (newDishPhoto) { var im = el('img'); im.src = newDishPhoto.preview; im.alt = ''; p.appendChild(im); }
   $('dPhotoRm').classList.toggle('hidden', !newDishPhoto);
 }
+attachLinkHint($('wLink')); attachLinkHint($('dLink'));
 $('tAddBtn').onclick = function () { tab = 'dish'; render(); scrollTo(0, 0); $('dTitle').focus(); };
 $('dBack').onclick = function () { tab = 'table'; render(); };
 $('dPhotoIn').onchange = function () {
@@ -1042,7 +1141,7 @@ $('dAdd').onclick = function () {
   if (!t) return toast('Напишите, что за блюдо');
   var photo = newDishPhoto ? { data: newDishPhoto.data, mime: newDishPhoto.mime } : null;
   call('addDish', [uid, t, $('dNote').value, $('dLink').value, photo], $('dAdd')).then(function (s) {
-    $('dTitle').value = ''; $('dNote').value = ''; $('dLink').value = ''; newDishPhoto = null; showDishPhoto();
+    $('dTitle').value = ''; $('dNote').value = ''; $('dLink').value = ''; $('dLink')._hint(); newDishPhoto = null; showDishPhoto();
     tab = 'table'; setState(s); toast('Добавлено на стол!');
   });
 };
