@@ -43,7 +43,7 @@
   .photos img { width:72px; height:72px; object-fit:cover; border-radius:8px; border:1px solid var(--line); cursor:pointer; background:#f1ece4; display:block; }
   .photos .x { position:absolute; top:-6px; right:-6px; width:22px; height:22px; border-radius:50%; border:0; background:var(--ink); color:#fff; font-size:13px; line-height:22px; padding:0; cursor:pointer; }
   .addph { display:inline-block; margin:6px 0 10px; }
-  #viewer { position:fixed; inset:0; background:rgba(0,0,0,.88); display:none; align-items:center; justify-content:center; z-index:20; cursor:zoom-out; }
+  #viewer { position:fixed; inset:0; background:rgba(0,0,0,.88); display:none; align-items:center; justify-content:center; z-index:40; cursor:zoom-out; }
   #viewer img { max-width:96vw; max-height:90vh; border-radius:6px; }
   #toast { position:fixed; left:50%; bottom:20px; transform:translateX(-50%); background:var(--ink); color:#fff; padding:10px 16px; border-radius:10px; font-size:14px; display:none; max-width:90%; z-index:9; }
   .hidden { display:none !important; }
@@ -103,6 +103,8 @@
   #sHint { padding:6px 8px 0; }
   .ava { display:inline-flex; align-items:center; justify-content:center; border-radius:50%; overflow:hidden; flex-shrink:0; color:#fff; font-weight:600; letter-spacing:.02em; text-transform:none; user-select:none; }
   .ava img { width:100%; height:100%; object-fit:cover; display:block; }
+  .ava.zoom { cursor:zoom-in; }
+  .ava.zoom:hover { box-shadow:0 0 0 2px var(--acc); }
   button.group .ava { margin-left:2px; }
   #meBtn.hidden { display:none; }
   #meBtn { display:flex; align-items:center; gap:10px; margin-top:8px; padding:4px 12px 4px 4px; border:1px solid var(--line); background:var(--card); border-radius:30px; cursor:pointer; font:inherit; color:var(--ink); max-width:100%; }
@@ -414,7 +416,8 @@ function initials(name) {
   if (!w.length) return '?';
   return (w.length > 1 ? w[0].charAt(0) + w[1].charAt(0) : w[0].charAt(0)).toUpperCase();
 }
-function avatarEl(name, photo, size) {
+// Кружок с фото можно нажать — фото откроется крупно (как фото желаний).
+function avatarEl(name, photo, size, noZoom) {
   var a = el('span', 'ava');
   a.style.width = a.style.height = size + 'px';
   a.style.fontSize = Math.round(size * (initials(name).length > 1 ? .38 : .45)) + 'px';
@@ -422,6 +425,15 @@ function avatarEl(name, photo, size) {
   if (photo) {
     var im = el('img'); im.alt = ''; im.src = thumb(photo, size > 60 ? 400 : 120); a.style.background = '#e8e0d4';
     a.appendChild(im);
+    if (!noZoom) {
+      a.classList.add('zoom');
+      a.removeAttribute('aria-hidden');
+      a.setAttribute('role', 'button'); a.setAttribute('tabindex', '0');
+      a.setAttribute('aria-label', 'Фото: ' + name); a.title = name;
+      var open = function (e) { e.preventDefault(); e.stopPropagation(); openPhoto(photo); };
+      a.addEventListener('click', open);
+      a.addEventListener('keydown', function (e) { if (e.key === 'Enter' || e.key === ' ') open(e); });
+    }
   } else {
     var hsh = 0; String(name).split('').forEach(function (ch) { hsh = (hsh * 31 + ch.charCodeAt(0)) >>> 0; });
     a.style.background = AVA_COLORS[hsh % AVA_COLORS.length];
@@ -458,7 +470,7 @@ function setState(s) {
   $('app').classList.remove('hidden');
   $('hello').textContent = '';
   $('meBtn').classList.remove('hidden');
-  var ma = $('meAva'); ma.textContent = ''; ma.appendChild(avatarEl(s.me.name, s.me.photo, 36));
+  var ma = $('meAva'); ma.textContent = ''; ma.appendChild(avatarEl(s.me.name, s.me.photo, 36, true));
   $('meName').textContent = 'Привет, ' + s.me.name + '!';
   var pa = $('profAva'); pa.textContent = ''; pa.appendChild(avatarEl(s.me.name, s.me.photo, 112));
   $('avaRm').style.display = s.me.photo ? '' : 'none';
@@ -847,7 +859,7 @@ $('nReadAll').onclick = function () {
 };
 $('sReplyX').onclick = function () { setReply(null); };
 $('sBack').onclick = closeSheet;
-document.addEventListener('keydown', function (e) { if (e.key === 'Escape') { if (!$('crop').classList.contains('hidden')) closeCrop(); else if (!$('notif').classList.contains('hidden')) closeNotifs(); else closeSheet(); } });
+document.addEventListener('keydown', function (e) { if (e.key === 'Escape') { if ($('viewer').style.display === 'flex') $('viewer').onclick(); else if (!$('crop').classList.contains('hidden')) closeCrop(); else if (!$('notif').classList.contains('hidden')) closeNotifs(); else closeSheet(); } });
 $('sIn').oninput = function () { this.style.height = 'auto'; this.style.height = Math.min(120, this.scrollHeight) + 'px'; };
 $('sSend').onclick = function () {
   var t = $('sIn').value.trim();
